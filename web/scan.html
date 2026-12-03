@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d2342"><meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PalmVerify"><title>PalmVerify · 手机刷掌</title>
+  <link rel="manifest" href="/app.webmanifest"><link rel="icon" href="/assets/app-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/studio.css?v=20261203-cleanup"><link rel="stylesheet" href="/assets/scan.css?v=20261203-tracking-fix">
+  <script src="/assets/cache-reset.js?v=20261203-cleanup"></script>
+  <script type="module" src="/assets/scan.js?v=20261203-module-mime"></script>
+</head>
+<body class="scanner">
+  <main class="scanner-shell">
+    <header class="scan-header"><div class="scan-brand">PalmVerify<span id="scan-connection" class="scan-connection">正在配对…</span></div><button id="camera-toggle" class="scan-small-button" disabled>暂停相机</button></header>
+    <section class="scan-task"><span id="scan-mode" class="scan-mode">手机刷掌器</span><h1 id="scan-task-label">正在连接电脑</h1><p id="scan-task-note">连接后，在电脑端管理录入任务。</p></section>
+    <section class="viewfinder" aria-label="手机实时取景">
+      <video id="scan-video" autoplay playsinline muted></video><canvas id="roi-overlay" aria-hidden="true"></canvas>
+      <div id="camera-cover" class="camera-cover"><img src="/assets/palm-guide-cartoon.webp" alt="掌心朝向镜头，手指自然张开"><h2 id="camera-cover-title">看准掌心，再点拍摄</h2><p id="camera-cover-note">原始视频留在手机，点拍摄时发送一张照片。</p><button id="start-camera" class="button primary">开启相机</button></div>
+      <div id="scan-guide" class="scan-guide" role="status">等待开启相机</div>
+    </section>
+    <section id="phone-samples" class="phone-samples" hidden><div class="sample-strip" id="phone-sample-list"></div><p>第 3 张通过后自动保存，随后回到识别模式。</p></section>
+    <section id="phone-result" class="phone-result" aria-live="polite" hidden><div id="phone-result-content" class="result-card"></div><button id="dismiss-result" class="scan-small-button">收起结果</button><p id="roundtrip-time"></p></section>
+    <footer class="capture-controls"><p id="capture-feedback" role="status">等待连接电脑…</p><button id="capture-button" class="capture-button" disabled><span class="shutter-symbol" aria-hidden="true"></span><span id="capture-label">拍摄并识别</span></button><p class="capture-note">黄框调整位置 · 绿框点拍摄</p><details id="tracking-details" class="tracking-details" hidden><summary>追踪错误详情</summary><p id="tracking-error"></p></details></footer>
+  </main>
+</body>
+</html>

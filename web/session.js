@@ -1,0 +1,112 @@
+export const $ = id => document.getElementById(id);
+export const handName = side => side === "left" ? "左手" : "右手";
+export const scoreText = value => Number.isFinite(value) ? value.toFixed(3) : "—";
+
+export async function api(path, token, options = {}) {
+  const headers = new Headers(options.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  let body = options.body;
+  if (body && !(body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify(body);
+  }
+  const response = await fetch(path, { ...options, body, headers, cache: "no-store" });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = result.detail;
+    throw new Error(typeof detail === "string" ? detail : detail?.message || "操作未完成，请稍后重试。");
+  }
+  return result;
+}
+
+export function syncSession(token, role, onState, onConnection) {
+  const key = `palmverify-${role}-client`;
+  const clientId = sessionStorage.getItem(key) || crypto.randomUUID();
+  sessionStorage.setItem(key, clientId);
+  let socket, timer, heartbeat, lastSeen = 0, stopped = false, sequence = -1, retries = 0;
+  function connect() {
+    if (stopped) return;
+    onConnection(false, "正在连接电脑…");
+    socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws?client_id=${clientId}`, ["palmverify", `token.${token}`]);
+    socket.addEventListener("open", () => {
+      retries = 0; lastSeen = Date.now(); onConnection(true, "已连接");
+      heartbeat = setInterval(() => {
+        if (Date.now() - lastSeen > 45000) socket.close();
+        else if (socket.readyState === WebSocket.OPEN) socket.send("ping");
+      }, 15000);
+    });
+    socket.addEventListener("message", event => {
+      lastSeen = Date.now();
+      const packet = JSON.parse(event.data);
+      if (packet.type === "state" && packet.state.sequence >= sequence) {
+        sequence = packet.state.sequence; onState(packet.state);
+      }
+    });
+    socket.addEventListener("close", event => {
+      clearInterval(heartbeat);
+      if (stopped) return;
+      if ([4401, 4409, 1008].includes(event.code)) {
+        stopped = true;
+        onConnection(false, event.code === 4409 ? "已有手机连接，请在电脑端断开后重新扫码。" : "配对已过期，请在电脑端重新扫码。", true);
+        return;
+      }
+      onConnection(false, "连接中断，正在重连…");
+      timer = setTimeout(connect, Math.min(8000, 1000 * 2 ** retries++));
+    });
+    socket.addEventListener("error", () => socket.close());
+  }
+  connect();
+  return { clientId, close() { stopped = true; clearTimeout(timer); clearInterval(heartbeat); socket?.close(); } };
+}
+
+const avatarCache = new Map();
+export function avatarNode(person, token, className = "avatar") {
+  const node = document.createElement("span");
+  node.className = className;
+  node.textContent = person?.name?.slice(0, 1) || "掌";
+  if (person?.id && person.has_avatar) {
+    let pending = avatarCache.get(person.id);
+    if (!pending) {
+      pending = fetch(`/api/people/${person.id}/avatar`, {headers: {Authorization: `Bearer ${token}`}})
+        .then(response => { if (!response.ok) throw new Error(); return response.blob(); })
+        .then(blob => URL.createObjectURL(blob)).catch(() => null);
+      avatarCache.set(person.id, pending);
+    }
+    pending.then(url => {
+      if (!url) return;
+      const image = document.createElement("img"); image.src = url; image.alt = "";
+      node.replaceChildren(image);
+    });
+  }
+  return node;
+}
+
+export function resultCard(target, result, token) {
+  target.replaceChildren();
+  const status = result?.status || "idle";
+  target.dataset.status = status;
+  const matched = status === "matched" || status === "enrolled";
+  target.append(avatarNode(matched ? result : null, token, "result-avatar"));
+  const heading = document.createElement("h2");
+  heading.textContent = ({matched: result?.name, enrolled: `${result?.name}录入完成`,
+    sample: `已采集 ${result?.count} / 3 张`, unknown: "未匹配到已录入人物",
+    empty: "先录入第一位成员", idle: "等待刷掌"})[status] || "等待刷掌";
+  const detail = document.createElement("p");
+  detail.textContent = matched ? `${handName(result.side)}${status === "matched" ? ` · 相似度 ${scoreText(result.score)}` : " · 已保存掌纹模板"}` :
+    status === "sample" ? "稍微换个角度，继续点拍摄" : "在手机上看准掌心，再点「拍摄并识别」";
+  const time = document.createElement("span"); time.className = "result-time";
+  time.textContent = result?.timestamp ? new Date(result.timestamp).toLocaleTimeString("zh-CN", {hour12:false}) : "手机采集 · 电脑识别";
+  target.append(heading, detail, time);
+}
+
+export async function setQRCode(image, url, token) {
+  image.dataset.url = url;
+  image.hidden = true;
+  const response = await fetch("/api/studio/qr", {method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({url}),cache:"no-store"});
+  if (!response.ok) throw new Error("二维码生成失败，请确认已安装服务端依赖。");
+  const blob = await response.blob();
+  if (image.dataset.url !== url) return;
+  if (image.dataset.blob) URL.revokeObjectURL(image.dataset.blob);
+  image.src = image.dataset.blob = URL.createObjectURL(blob);
+  image.hidden = false;
+}

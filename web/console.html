@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef5ff"><title>PalmVerify · 电脑控制台</title>
+  <link rel="icon" href="/assets/app-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/studio.css?v=20261203-cleanup">
+  <script src="/assets/cache-reset.js?v=20261203-cleanup"></script>
+  <script type="module" src="/assets/console.js?v=20261203-cleanup"></script>
+</head>
+<body class="desktop" data-view="work">
+  <header class="studio-header">
+    <a class="studio-brand" href="/"><span class="brand-symbol">P</span><span>PalmVerify<small>掌纹识别工作台</small></span></a>
+    <div class="header-actions">
+      <span id="phone-status" class="connection-state" data-connected="false">等待手机扫码</span>
+      <button id="view-toggle" class="button quiet" aria-pressed="false">演示模式</button>
+    </div>
+  </header>
+  <main class="console-layout">
+    <aside class="management">
+      <section class="panel enrollment-panel">
+        <div class="section-heading"><div><span class="eyebrow">ENROLLMENT</span><h1>录入人物</h1></div><span class="tag">电脑填写 · 手机拍摄</span></div>
+        <form id="enrollment-form">
+          <fieldset id="profile-fields">
+            <label for="existing-person">人物档案</label>
+            <select id="existing-person"><option value="">新建人物</option></select>
+            <div id="new-person-fields">
+              <label for="person-name">姓名 / 昵称</label><input id="person-name" maxlength="40" placeholder="填写人物姓名" autocomplete="off" required>
+              <label>选择头像</label>
+              <div id="avatar-choices" class="avatar-choices" role="group" aria-label="选择卡通头像"></div>
+              <label class="avatar-upload" for="person-avatar"><img id="avatar-preview" src="/assets/avatars/cat.png" alt="已选头像"><span>或上传自己的头像</span><input id="person-avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            </div>
+            <label for="person-side">采集手别</label>
+            <select id="person-side"><option value="left">左手</option><option value="right">右手</option></select>
+            <label class="check-field" id="replace-field" hidden><input id="replace-hand" type="checkbox">重新录入这只手，成功后更新模板</label>
+          </fieldset>
+          <button id="send-task" class="button primary full" type="submit">下发采集任务到手机</button>
+        </form>
+        <p id="form-message" class="feedback" role="status" hidden></p>
+        <div id="enrollment-progress" class="task-progress" hidden>
+          <div class="section-heading"><strong id="task-label"></strong><button id="cancel-task" class="text-button">取消采集</button></div>
+          <p id="task-count" class="helper"></p>
+          <div id="samples" class="sample-strip"></div>
+          <p class="helper">每张通过后计入进度，第 3 张通过后自动保存。点样本上的重拍可补采。</p>
+        </div>
+      </section>
+      <section class="panel people-panel">
+        <div class="section-heading"><div><span class="eyebrow">MEMBERS</span><h2>人员库</h2></div><span id="people-count" class="tag">0 人</span></div>
+        <div id="people-list" class="people-list"><p class="helper">正在读取人员库…</p></div>
+        <details class="credits"><summary>素材来源</summary><p>卡通头像来自 Twemoji，采用 CC BY 4.0。<a href="/assets/avatars/README.md">来源与许可</a></p></details>
+      </section>
+    </aside>
+    <section class="display-column">
+      <section class="display-panel">
+        <div class="display-toolbar"><div><span class="eyebrow">PALM RECOGNITION</span><h2 id="mode-label">刷掌识别</h2></div><button id="identify-mode" class="button secondary" hidden>返回刷掌识别</button></div>
+        <div id="main-result" class="result-card" aria-live="polite"></div>
+        <div class="display-bottom"><span id="session-notice">正在连接本地服务…</span><span id="timing" class="timing"></span></div>
+      </section>
+      <details id="debug-panel" class="panel debug-panel">
+        <summary><span>开发者透视</span><span class="helper">实际 ROI · Top-3 · 耗时</span></summary>
+        <div class="debug-content">
+          <div class="debug-settings"><span id="model-info">模型加载中</span><span id="threshold-info"></span></div>
+          <p class="helper">当前阈值沿用已有评估报告。一对多识别效果待正式模型训练后重新评估。</p>
+          <div class="debug-images">
+            <figure><div class="debug-image-frame"><img id="debug-original" alt="后端在上传原图上检测到的关键点与 ROI" hidden><span>拍摄后查看原图</span></div><figcaption>上传原图 · 后端关键点与裁剪范围</figcaption></figure>
+            <figure><div class="debug-image-frame roi-frame"><img id="debug-roi" alt="后端实际使用的 224×224 掌心 ROI" hidden><span>实际掌心 ROI</span></div><figcaption>后端实际裁剪 · 224 × 224</figcaption></figure>
+          </div>
+          <div class="section-heading"><h3>Top-3 候选人</h3><span class="helper">每人取其左右手最高分</span></div>
+          <div id="top-candidates" class="candidates"><p class="helper">识别后显示候选人分数。</p></div>
+          <p id="debug-timing" class="helper"></p>
+        </div>
+      </details>
+    </section>
+  <aside id="pair-card" class="panel pair-card" aria-labelledby="pair-title">
+    <div class="section-heading"><div><span class="eyebrow">PHONE CONNECTION</span><h2 id="pair-title">手机连接</h2></div></div>
+    <p id="card-phone-status" class="connection-state" data-connected="false">等待手机扫码</p>
+    <p class="helper">用手机相机扫码，在 Safari 或 Chrome 中打开。</p>
+    <div class="pair-qr"><img id="pair-qr" alt="手机扫码配对 PalmVerify" hidden><p id="qr-message">正在准备二维码…</p></div>
+    <a id="phone-link" class="phone-link" target="_blank" rel="noopener noreferrer"></a>
+    <p id="tunnel-status" class="helper" role="status"></p>
+    <div class="pair-actions"><button id="copy-link" class="button primary" disabled>复制手机链接</button><button id="unpair" class="button secondary" hidden>断开并重新配对</button></div>
+    <details id="connection-settings" class="connection-settings"><summary>设置入口域名</summary>
+      <form id="connection-form"><label for="public-url">HTTPS 入口域名</label><input id="public-url" type="url" placeholder="https://palm.example.com" autocomplete="url" required><button class="button secondary full" type="submit">更新本次入口</button></form>
+      <p class="helper">填写正在使用的通道域名。使用期间保持电脑服务与通道运行。</p>
+    </details>
+  </aside>
+  </main>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
