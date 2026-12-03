@@ -6,20 +6,20 @@
 
 在仓库根目录打开终端。
 
-- **刚克隆仓库的新环境**：先按[项目导读](../README.md#快速开始新克隆仓库后怎么启动)创建 `PalmVerify` 环境并安装完整依赖（`[capture,server,dinov2]`），确保 `artifacts/hand_landmarker.task` 和模型文件（如 `artifacts/dinov2-small/` 与 `artifacts/dinov2-capture-report.json`，或训练产出的 `artifacts/mobilefacenet/best.pt` 与 `capture_report.json`）已放好。
+- **刚克隆仓库的新环境**：先按[项目导读](../README.md#快速开始新克隆仓库后怎么启动)创建 `PalmVerify` 环境并安装完整依赖（`[capture,server,dinov2]`），确保 `artifacts/hand_landmarker.task` 和 `artifacts/dinov2-small/`（或自训的 `artifacts/mobilefacenet/best.pt` 与 `capture_report.json`）已放好。
 - **已有 `PalmVerify` 环境**：如需补装 WebSocket 与二维码依赖，运行：
 
 ```powershell
 conda run -n PalmVerify python -s -m pip install -e ".[server]"
 ```
 
-首次使用时，将公共示例复制为本地配置，并填写自己已接入 Cloudflare 的 HTTPS 域名和隧道名（仅本机调试可跳过域名填写，启动时加 `--no-tunnel`）：
+首次使用时，如果只用电脑摄像头采集，可跳过 `demo.json` 直接加 `--no-tunnel` 启动，并在右侧连接卡点击 **「电脑摄像头采集」** 打开本机 `/scan` 页；如果用手机扫码，将公共示例复制为本地配置并填写已接入 Cloudflare 的 HTTPS 域名和隧道名：
 
 ```powershell
 Copy-Item demo.example.json demo.json
 ```
 
-已有 `demo.json` 时直接编辑现有文件。该文件已加入 `.gitignore`，仓库共享 [demo.example.json](../demo.example.json)。`public_url` 可以填写 `https://palm.example.com` 这样的入口，`tunnel_name` 填自己创建的 Named Tunnel 名称。
+已有 `demo.json` 时直接编辑现有文件。该文件已加入 `.gitignore`，仓库共享 [demo.example.json](../demo.example.json)。`public_url` 可以填写 `https://palm.example.com` 这样的入口，`tunnel_name` 填自己创建的 Named Tunnel 名称（或管理员分配的隧道 UUID）。
 
 之后每次用这一条命令启动：
 
@@ -27,7 +27,7 @@ Copy-Item demo.example.json demo.json
 conda run --no-capture-output -n PalmVerify python -s -m palmverify.demo
 ```
 
-启动器读取根目录的本地 `demo.json`，加载后端，自动运行配置中的 Named Tunnel，并打开 `http://127.0.0.1:8000`。主界面右侧常驻手机连接卡，显示二维码、手机状态、通道状态、复制链接、断开重配及域名设置。手机相机扫码后，在 Safari 或 Chrome 中打开，连接卡显示「手机已连接」，二维码保持可见。
+启动器读取根目录的本地 `demo.json`，加载后端，自动运行配置中的 Named Tunnel，并打开 `http://127.0.0.1:8000`。主界面右侧常驻采集连接卡，提供 **「电脑摄像头采集」** 按钮和手机配对二维码、连接状态、通道状态、复制链接、断开重配及域名设置。手机扫码或电脑打开本机采集页后，连接卡显示「采集端已连接」。
 
 本地配置缺失或 `public_url` 留空时，电脑控制台会显示填写入口的引导，二维码区等待配置。可在右侧填写正在使用的 HTTPS 通道域名，仅对本次会话生效。长期使用时将域名和隧道名写入本地 `demo.json` 后重启，启动器会自动运行对应隧道。
 
@@ -54,6 +54,32 @@ Cloudflare 的登录证书和隧道凭据沿用当前用户的 `.cloudflared` �
 电脑的「演示模式」聚焦识别结果，「工作台模式」提供人员管理和可折叠的开发者透视。调试区展示同一次后端检测的关键点原图、真正输入匹配器的 224×224 ROI、Top-3 候选人和当前阈值。每位候选人按其左右手最高分排序。服务端处理耗时与手机端实测往返耗时分别显示。
 
 手机可以通过浏览器菜单「添加到主屏幕」，使用独立窗口打开，入口由 `app.webmanifest` 提供。开发期从网络加载页面与脚本，登记和识别需要连接正在运行的电脑后端。`cache-reset.js` 会注销旧版 Service Worker 并清理 PalmVerify 缓存，迁移时页面可能自动刷新一次。`sw.js` 仅保留旧客户端迁移注销用途。若主屏幕入口提示配对过期，从电脑重新扫码。
+
+## 域名与隧道配置教程
+
+手机浏览器仅在 HTTPS 下允许实时摄像头（本机 `http://127.0.0.1:8000` 可免 HTTPS 直接使用电脑摄像头）。如需手机扫码，按以下两种方式之一准备隧道：
+
+### 方式一：使用管理员分配的子域名凭证（组员推荐）
+
+1. 向域名管理员获取你的专属子域名（如 `member1.example.com`）以及对应的单个隧道凭证文件 `<UUID>.json`（不要索要或共享全局 `cert.pem`）。
+2. 将 `<UUID>.json` 放到当前用户的 `.cloudflared` 目录：`C:\Users\<你的用户名>\.cloudflared\<UUID>.json`。
+3. 放入 `artifacts/tools/cloudflared.exe`，复制 `demo.example.json` 为 `demo.json`，填入：
+   - `"public_url": "https://member1.example.com"`
+   - `"tunnel_name": "<UUID>"`（直接填写凭证文件名中的 UUID，无需 `cert.pem` 即可启动）。
+4. 运行 `python -s -m palmverify.demo`，右侧即会生成二维码。
+
+### 方式二：自己名下接入 Cloudflare 的域名（管理员 / 独立配置）
+
+1. 在 Cloudflare 控制台用「连接域名（Free）」托管域名 DNS，将原域名商处的 NS 服务器改为 Cloudflare 分配的两条 `.ns.cloudflare.com`，等待状态变为 **Active**（SSL/TLS 模式建议为 `Full` 或 `Full (strict)`）。
+2. 在项目根目录执行（将 `palm.example.com` 换为你的子域名）：
+   ```powershell
+   .\artifacts\tools\cloudflared.exe tunnel login
+   .\artifacts\tools\cloudflared.exe tunnel create palmverify
+   .\artifacts\tools\cloudflared.exe tunnel route dns palmverify palm.example.com
+   ```
+3. 在 `demo.json` 中填写 `"public_url": "https://palm.example.com"` 和 `"tunnel_name": "palmverify"`，随后运行 `python -s -m palmverify.demo`。
+
+> 若需要为其他组员分配子域名，管理员只需为每人单独执行一次 `tunnel create <name>` 和 `tunnel route dns <name> <sub.domain>`，再把生成在 `.cloudflared\` 下对应的 `<UUID>.json` 与子域名发给该组员即可；切勿多人共用同一子域名或隧道凭证。
 
 ## 连接问题与手动方式
 

@@ -147,10 +147,11 @@ function renderDebug(result) {
 function render(next) {
   state = next;
   for (const id of ["phone-status", "card-phone-status"]) {
-    $(id).textContent = state.phone_connected ? "手机已连接" : "等待手机扫码";
+    $(id).textContent = state.phone_connected ? "采集端已连接" : "等待采集端连接";
     $(id).dataset.connected = String(state.phone_connected);
   }
   $("unpair").hidden = !state.phone_connected;
+  $("open-local-scanner").href = state.local_scanner_url || "/scan";
   $("tunnel-status").textContent = state.tunnel.message;
   $("session-notice").textContent = state.notice;
   $("model-info").textContent = `特征模型 ${state.model}`;
@@ -188,7 +189,7 @@ function render(next) {
       $("phone-link").href = address; $("phone-link").textContent = `${state.public_url}/scan`;
     } else {
       $("phone-link").removeAttribute("href"); $("phone-link").textContent="";
-      $("qr-message").textContent="先设置 HTTPS 入口，再生成手机配对二维码。";
+      $("qr-message").textContent="暂未设置 HTTPS 域名；可直接点下方「电脑摄像头采集」，或展开设置填写域名。";
     }
   }
 }

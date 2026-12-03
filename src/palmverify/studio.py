@@ -72,6 +72,7 @@ class Studio:
             "sequence": self.sequence, "task": self.task, "busy": self.busy is not None,
             "phone_connected": self.phone_id() is not None,
             "phone_url": f"{self.public_url}/scan#pair={self.phone_token}" if self.public_url else None,
+            "local_scanner_url": f"/scan#pair={self.phone_token}",
             "public_url": self.public_url, "tunnel": self.tunnel, "notice": self.notice,
             "samples": [{"id": sample["id"], "debug": sample["debug"]} for sample in self.samples],
             "latest": self.latest, "people": self.verifier.store.people(self.verifier.version),

@@ -9,7 +9,7 @@
 
 ## 快速开始（新克隆仓库后怎么启动）
 
-> **注意**：`MPDv2/`、`artifacts/` 和 `demo.json` 已被 [`.gitignore`](.gitignore) 忽略，不会随 Git 下载。新克隆仓库后需要先安装依赖并补齐模型文件。
+> **注意**：`MPDv2/`、模型权重与演示数据库，以及个人配置 `demo.json` 已被 [`.gitignore`](.gitignore) 忽略，不会随 Git 下载。新克隆仓库后需要先安装依赖并下载以下两个模型文件（预训练阈值配置 `artifacts/dinov2-capture-report.json` 已随仓库提供，无需再手动生成）。
 
 ### 1. 创建环境并安装依赖
 
@@ -24,7 +24,7 @@ python -s -m pip install -e ".[capture,server,dinov2]" "numpy==1.26.4" "mediapip
 
 ### 2. 下载当前预训练流程所需的模型文件（放进 `artifacts/`）
 
-在尚未完成自训模型前，系统默认使用 **MediaPipe Hand Landmarker**（裁剪）+ **预训练 DINOv2-Small**（提特征）。新克隆仓库后按下面三步把文件放进 `artifacts/`：
+在尚未完成自训模型前，系统默认使用 **MediaPipe Hand Landmarker**（裁剪）+ **预训练 DINOv2-Small**（提特征）。新克隆仓库后下载下面两个模型文件即可（对应的识别阈值文件 [dinov2-capture-report.json](artifacts/dinov2-capture-report.json) 已随仓库自带）：
 
 1. **手掌关键点模型（`artifacts/hand_landmarker.task`，约 7.5 MB）**
    ```powershell
@@ -42,37 +42,27 @@ python -s -m pip install -e ".[capture,server,dinov2]" "numpy==1.26.4" "mediapip
    }
    ```
 
-3. **阈值标定文件（`artifacts/dinov2-capture-report.json`，约 2 KB）**
-   服务启动时会校验该文件里的阈值与上述两个模型的 SHA-256 指纹：
-   - **只跑软件演示/开发（不想下完整 `MPDv2/` 数据集）**：直接向队友拷贝 `artifacts/dinov2-capture-report.json` 放进 `artifacts/` 即可（同版本模型指纹通用）；
-   - **本地已有 `MPDv2/` 数据集**：运行下面两条命令自行生成清单并标定：
-     ```powershell
-     python -s -m experiments.prepare_mpd
-     python -s -m experiments.evaluate_capture --dinov2 artifacts/dinov2-small --photos-per-session 3 --batch-size 8
-     ```
-
 > 等后续完成正式训练并把 `best.pt` 和 `capture_report.json` 放到 `artifacts/mobilefacenet/` 后，见 [AutoDL 完整运行](docs/deployment.md) 切换模型。
 
-### 3. 复制配置并启动
+### 3. 启动系统（两种采集方式任选）
 
-```powershell
-Copy-Item demo.example.json demo.json
-```
+启动命令：
 
-- **仅在电脑本地开发/调试页面**（不连手机，无需域名和隧道）：
+- **方式 A：直接用电脑摄像头跑通（零域名配置，队友最快捷启动）**
+  无需配置 `demo.json`、无需域名和隧道，直接运行：
   ```powershell
   python -s -m palmverify.demo --no-tunnel
   ```
-  浏览器会自动打开电脑控制台 `http://127.0.0.1:8000`。
+  浏览器打开电脑控制台 `http://127.0.0.1:8000` 后，点击右侧的 **「电脑摄像头采集」** 按钮，在新标签页开启电脑摄像头即可直接体验实时旋转 ROI 框、录入和识别。
 
-- **手机扫码真机联调**（需 HTTPS 入口以启用手机实时相机）：
-  1. 放入 `artifacts/tools/cloudflared.exe`，并准备好自己的 Cloudflare Named Tunnel 凭证（可向域名管理员领取专属子域名凭证，或自行配置隧道）；
-  2. 编辑本地 `demo.json`，填写你的 `public_url`（如 `https://你的子域名`）和 `tunnel_name`（使用自训 MobileFaceNet 时把 `dinov2` 替换为 `"checkpoint": "artifacts/mobilefacenet/best.pt"`）；
+- **方式 B：用手机扫码采集（需要 Cloudflare HTTPS 隧道）**
+  1. 从 `demo.example.json` 复制生成本地配置：`Copy-Item demo.example.json demo.json`；
+  2. 将 `cloudflared.exe` 放到 `artifacts/tools/cloudflared.exe`，按 [双端使用与配对 · 域名与隧道配置教程](docs/phone-console.md#域名与隧道配置教程) 填好你的 `public_url` 和 `tunnel_name`（使用自训 MobileFaceNet 时把 `dinov2` 替换为 `"checkpoint": "artifacts/mobilefacenet/best.pt"`）；
   3. 运行一键启动：
      ```powershell
      python -s -m palmverify.demo
      ```
-     用手机系统相机扫描电脑界面右侧二维码即可打开 `/scan`。完整操作与故障排查见 [双端使用与配对](docs/phone-console.md)。
+     用手机系统相机扫描电脑控制台右侧二维码即可进入 `/scan`。完整操作与故障排查见 [电脑控制台与手机刷掌器](docs/phone-console.md)。
 
 ---
 

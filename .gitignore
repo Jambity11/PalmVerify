@@ -9,5 +9,6 @@ Thumbs.db
 .pytest_cache/
 *.sqlite3
 /MPDv2/
-/artifacts/
+/artifacts/*
+!/artifacts/dinov2-capture-report.json
 /demo.json
