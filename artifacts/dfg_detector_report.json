@@ -1,0 +1,68 @@
+{
+  "model": "E:\\workspace\\\u8ba1\u7b97\u673a\u89c6\u89c9\\PalmVerify\\artifacts\\dfg_detector.pt",
+  "best_epoch": 41,
+  "conf_threshold": 0.35,
+  "manifest_sha256": "a180c6bab27b1e062fe6c55b71a282ca4b1ba66af8f6e7bb9f58ac7cf9c4d464",
+  "validation_cached": {
+    "total": 640,
+    "failures": 2,
+    "failure_rate": 0.003125,
+    "iou_mean": 0.8736967741546926,
+    "iou_median": 0.8789088173885735,
+    "iou_p10": 0.792034752506719,
+    "iou_min": 0.6382880527674071,
+    "pos_min_conf_p05": 0.9179235160350799,
+    "neg_rejection_rate": 1.0,
+    "neg_min_conf_p95": 0.015303839137777685
+  },
+  "validation_fullres_huawei": {
+    "total": 320,
+    "failures": 0,
+    "failure_rate": 0.0,
+    "iou_mean": 0.8695050880480647,
+    "iou_median": 0.8729312049807597,
+    "iou_p10": 0.786046275121655,
+    "iou_min": 0.6722016229242512,
+    "below_080": 48,
+    "below_070": 2,
+    "failed_stems": []
+  },
+  "validation_fullres_all": {
+    "total": 640,
+    "failures": 0,
+    "failure_rate": 0.0,
+    "iou_mean": 0.8725159023052406,
+    "iou_median": 0.8769994268200778,
+    "iou_p10": 0.793148776620123,
+    "iou_min": 0.5892434125833304,
+    "below_080": 76,
+    "below_070": 7,
+    "failed_stems": []
+  },
+  "test_fullres_huawei": {
+    "total": 438,
+    "failures": 0,
+    "failure_rate": 0.0,
+    "iou_mean": 0.8656953960761951,
+    "iou_median": 0.8738249689350703,
+    "iou_p10": 0.7854054589707195,
+    "iou_min": 0.6540066510807616,
+    "below_080": 61,
+    "below_070": 7,
+    "failed_stems": []
+  },
+  "test_fullres_all": {
+    "total": 876,
+    "failures": 1,
+    "failure_rate": 0.001141552511415525,
+    "iou_mean": 0.8682090943648176,
+    "iou_median": 0.8756211441190491,
+    "iou_p10": 0.7866085927456058,
+    "iou_min": 0.6072370904918033,
+    "below_080": 118,
+    "below_070": 13,
+    "failed_stems": [
+      "029_1_m_l_09"
+    ]
+  }
+}

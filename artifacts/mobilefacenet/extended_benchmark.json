@@ -1,0 +1,153 @@
+{
+  "validation": {
+    "huawei_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.010910601265822788,
+      "eer_acc": 0.9890893987341772,
+      "eer_threshold": 0.3246574401855469,
+      "auc": 0.9991479655854429,
+      "tar_at_far_1pct": 0.987625,
+      "tar_at_far_01pct": 0.9145,
+      "tar_at_far_001pct": 0.720125,
+      "thr_at_far_01pct": 0.4406726355552716,
+      "mean_pos": 0.6292200430929661,
+      "mean_neg": 0.026156110279057683
+    },
+    "xiaomi_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.016863132911392423,
+      "eer_acc": 0.9831368670886076,
+      "eer_threshold": 0.29358997471630566,
+      "auc": 0.99831431497231,
+      "tar_at_far_1pct": 0.978625,
+      "tar_at_far_01pct": 0.929,
+      "tar_at_far_001pct": 0.8735,
+      "thr_at_far_01pct": 0.41901744315028233,
+      "mean_pos": 0.6416606284137816,
+      "mean_neg": 0.02368861494181447
+    },
+    "cross_h1_to_m2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.01747547468354429,
+      "eer_acc": 0.9825245253164557,
+      "eer_threshold": 0.29312593684941535,
+      "auc": 0.9981200387658228,
+      "tar_at_far_1pct": 0.972375,
+      "tar_at_far_01pct": 0.913375,
+      "tar_at_far_001pct": 0.806875,
+      "thr_at_far_01pct": 0.42571525847912073,
+      "mean_pos": 0.617754464277532,
+      "mean_neg": 0.023159722528378574
+    },
+    "cross_m1_to_h2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.01383781645569622,
+      "eer_acc": 0.9861621835443037,
+      "eer_threshold": 0.304584583377838,
+      "auc": 0.9990853195213608,
+      "tar_at_far_1pct": 0.98125,
+      "tar_at_far_01pct": 0.916875,
+      "tar_at_far_001pct": 0.807375,
+      "thr_at_far_01pct": 0.4238514980673822,
+      "mean_pos": 0.6348211823366582,
+      "mean_neg": 0.02277700912580099
+    }
+  },
+  "open_set_1n_validation": {
+    "gallery_subjects": 20,
+    "gallery_hands": 40,
+    "reg_probes": 400,
+    "imp_probes": 400,
+    "closed_set_rank1_acc": 0.9975,
+    "threshold": 0.5909638541936874,
+    "open_set_dir": 0.635,
+    "impostor_far": 0.01
+  },
+  "test": {
+    "huawei_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.011499999999999977,
+      "eer_acc": 0.9885,
+      "eer_threshold": 0.32307392770051957,
+      "auc": 0.999505042029272,
+      "tar_at_far_1pct": 0.986125,
+      "tar_at_far_01pct": 0.9395,
+      "tar_at_far_001pct": 0.864625,
+      "thr_at_far_01pct": 0.43921086722612546,
+      "mean_pos": 0.6536583844944834,
+      "mean_neg": 0.025706578999136653
+    },
+    "xiaomi_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.011113132911392406,
+      "eer_acc": 0.9888868670886076,
+      "eer_threshold": 0.31712353263497495,
+      "auc": 0.9992620106803797,
+      "tar_at_far_1pct": 0.9875,
+      "tar_at_far_01pct": 0.9455,
+      "tar_at_far_001pct": 0.812375,
+      "thr_at_far_01pct": 0.4418514544367827,
+      "mean_pos": 0.6720942355971783,
+      "mean_neg": 0.018033925685784255
+    },
+    "cross_h1_to_m2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.010499999999999978,
+      "eer_acc": 0.9895,
+      "eer_threshold": 0.3217294903397551,
+      "auc": 0.9994965717958861,
+      "tar_at_far_1pct": 0.989,
+      "tar_at_far_01pct": 0.93925,
+      "tar_at_far_001pct": 0.7545,
+      "thr_at_far_01pct": 0.44012288191914883,
+      "mean_pos": 0.6452268133834005,
+      "mean_neg": 0.0199724710518406
+    },
+    "cross_m1_to_h2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.010249999999999992,
+      "eer_acc": 0.98975,
+      "eer_threshold": 0.31963605910539633,
+      "auc": 0.9994086092761076,
+      "tar_at_far_1pct": 0.989375,
+      "tar_at_far_01pct": 0.94275,
+      "tar_at_far_001pct": 0.837,
+      "thr_at_far_01pct": 0.43032785701751824,
+      "mean_pos": 0.6530677027162164,
+      "mean_neg": 0.01957804889071859
+    }
+  },
+  "open_set_1n_test": {
+    "gallery_subjects": 20,
+    "gallery_hands": 40,
+    "reg_probes": 400,
+    "imp_probes": 400,
+    "closed_set_rank1_acc": 1.0,
+    "threshold": 0.5909638541936874,
+    "open_set_dir": 0.785,
+    "impostor_far": 0.0
+  },
+  "live_cpu_smoke": {
+    "version": "dfg-detector-v1:4c0f70a1a096e53db5fdac0befc510d370032dad23ec75f7f089de300f4ed3f6:44035a0fa803ff0bf232500969709ba0900bb2635be6a4380c6033329a961c3b",
+    "identify_threshold": 0.5909638541936874,
+    "same_hand_session2": {
+      "status": "matched",
+      "score": 0.8151,
+      "server_ms": 244.5,
+      "crop_ms": 167.2,
+      "emb_ms": 20.9
+    },
+    "impostor_hand": {
+      "status": "unknown",
+      "score": 0.0766
+    }
+  }
+}
