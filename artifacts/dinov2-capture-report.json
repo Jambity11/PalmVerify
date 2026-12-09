@@ -1,5 +1,5 @@
 {
-  "crop_version": "mediapipe-palm-v2",
+  "crop_version": "mediapipe-palm-v3",
   "encoder": "dinov2-small",
   "checkpoint_sha256": "ebac95ed90b05a7dc2d21e7ca041a125ff37364a88bbce432c56a3889d7d6829",
   "landmarker_sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
@@ -7,56 +7,56 @@
   "manifest_sha256": "a180c6bab27b1e062fe6c55b71a282ca4b1ba66af8f6e7bb9f58ac7cf9c4d464",
   "photos_per_session_limit": 3,
   "device_filter": "h",
-  "threshold": 0.9226418733596802,
-  "official_threshold": 0.9294798970222473,
+  "threshold": 0.9232083559036255,
+  "official_threshold": 0.9329237937927246,
   "validation": {
     "available_originals": 96,
     "unreadable": 0,
-    "crop_failures": 15,
-    "crop_failure_rate": 0.15625,
-    "cropped": 81,
-    "paired_images": 78,
+    "crop_failures": 8,
+    "crop_failure_rate": 0.08333333333333333,
+    "cropped": 88,
+    "paired_images": 85,
     "paired_hands": 15,
     "automatic": {
-      "positive_pairs": 101,
-      "negative_pairs": 101,
-      "mean_positive_score": 0.8881967663764954,
-      "mean_negative_score": 0.8920302391052246,
-      "false_accept_rate": 0.48514851485148514,
-      "false_reject_rate": 0.48514851485148514
+      "positive_pairs": 120,
+      "negative_pairs": 120,
+      "mean_positive_score": 0.8938462734222412,
+      "mean_negative_score": 0.8774613738059998,
+      "false_accept_rate": 0.4166666666666667,
+      "false_reject_rate": 0.4166666666666667
     },
     "official_on_same_pairs": {
-      "positive_pairs": 101,
-      "negative_pairs": 101,
-      "mean_positive_score": 0.8785586357116699,
-      "mean_negative_score": 0.8856611251831055,
-      "false_accept_rate": 0.45544554455445546,
-      "false_reject_rate": 0.45544554455445546
+      "positive_pairs": 120,
+      "negative_pairs": 120,
+      "mean_positive_score": 0.886749804019928,
+      "mean_negative_score": 0.8845391869544983,
+      "false_accept_rate": 0.45,
+      "false_reject_rate": 0.45
     }
   },
   "test": {
     "available_originals": 132,
     "unreadable": 0,
-    "crop_failures": 15,
-    "crop_failure_rate": 0.11363636363636363,
-    "cropped": 117,
-    "paired_images": 113,
-    "paired_hands": 20,
+    "crop_failures": 11,
+    "crop_failure_rate": 0.08333333333333333,
+    "cropped": 121,
+    "paired_images": 118,
+    "paired_hands": 21,
     "automatic": {
-      "positive_pairs": 160,
-      "negative_pairs": 160,
-      "mean_positive_score": 0.9279857873916626,
-      "mean_negative_score": 0.9008976221084595,
-      "false_accept_rate": 0.4375,
-      "false_reject_rate": 0.2375
+      "positive_pairs": 170,
+      "negative_pairs": 170,
+      "mean_positive_score": 0.9288837909698486,
+      "mean_negative_score": 0.8902058601379395,
+      "false_accept_rate": 0.3941176470588235,
+      "false_reject_rate": 0.27647058823529413
     },
     "official_on_same_pairs": {
-      "positive_pairs": 160,
-      "negative_pairs": 160,
-      "mean_positive_score": 0.9454533457756042,
-      "mean_negative_score": 0.9189251065254211,
-      "false_accept_rate": 0.50625,
-      "false_reject_rate": 0.25
+      "positive_pairs": 170,
+      "negative_pairs": 170,
+      "mean_positive_score": 0.9463270902633667,
+      "mean_negative_score": 0.9148644208908081,
+      "false_accept_rate": 0.4764705882352941,
+      "false_reject_rate": 0.2647058823529412
     }
   }
 }

@@ -13,7 +13,7 @@ export async function createTracker() {
   });
 }
 
-// Same pixel geometry as palmverify.vision.roi.palm_corners (mediapipe-palm-v2).
+// Same pixel geometry as palmverify.vision.roi.palm_corners (mediapipe-palm-v3).
 export function palmGeometry(points, width, height) {
   const pixels = points.map(({ x, y }) => [x * width, y * height]);
   const knuckles = [5, 9, 13, 17].map(i => pixels[i]);
@@ -25,8 +25,8 @@ export function palmGeometry(points, width, height) {
   const distance = (pixels[0][0] - middle[0]) * down[0] + (pixels[0][1] - middle[1]) * down[1];
   if (distance < 0) { down[0] *= -1; down[1] *= -1; }
   const right = [down[1], -down[0]];
-  const center = middle.map((value, axis) => value + .42 * Math.abs(distance) * down[axis]);
-  const half = .42 * palmWidth;
+  const center = middle.map((value, axis) => value + .424 * palmWidth * down[axis]);
+  const half = .452 * palmWidth;
   const corners = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([x, y]) =>
     center.map((value, axis) => value + half * (x * right[axis] + y * down[axis])));
   const captureScale = Math.min(1, 1280 / Math.max(width, height));

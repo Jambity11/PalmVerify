@@ -65,12 +65,12 @@ def avatar_bytes(avatar: UploadFile) -> bytes:
 def create_app(
     checkpoint: Path | None, calibration: Path, landmarker: Path, database: Path,
     web_dir: Path, device: str, dinov2: Path | None = None, identify_threshold: float | None = None,
-    public_url: str | None = None,
+    public_url: str | None = None, detector: Path | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.verifier = PalmVerifier(
-            checkpoint, calibration, landmarker, database, device, dinov2, identify_threshold,
+            checkpoint, calibration, landmarker, database, device, dinov2, identify_threshold, detector,
         )
         app.state.studio.verifier = app.state.verifier
         try:
@@ -136,6 +136,7 @@ def main() -> None:
     parser.add_argument("--calibration", type=Path)
     parser.add_argument("--identify-threshold", type=float)
     parser.add_argument("--landmarker", type=Path, default=Path("artifacts") / LANDMARK_MODEL)
+    parser.add_argument("--detector", type=Path, help="Backend palm ROI detector (.pt or .task).")
     parser.add_argument("--database", type=Path)
     parser.add_argument("--web-dir", type=Path, default=Path("web"))
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
@@ -156,6 +157,7 @@ def main() -> None:
         database = args.database or artifacts / "templates.sqlite3"
         model_files = [args.checkpoint]
     for path in (*model_files, calibration, args.landmarker,
+                 *((args.detector,) if args.detector else ()),
                  args.web_dir / "console.html", args.web_dir / "scan.html"):
         if not path.is_file():
             parser.error(f"Required runtime file not found: {path}")
@@ -163,7 +165,7 @@ def main() -> None:
         torch.set_num_threads(min(4, torch.get_num_threads()))
     app = create_app(
         args.checkpoint, calibration, args.landmarker, database, args.web_dir, args.device, args.dinov2,
-        args.identify_threshold, args.public_url,
+        args.identify_threshold, args.public_url, args.detector,
     )
     uvicorn.run(app, host=args.host, port=args.port)
 

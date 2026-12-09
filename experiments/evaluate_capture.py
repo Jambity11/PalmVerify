@@ -13,7 +13,7 @@ from experiments.evaluate import PAIR_SEEDS, choose_threshold, evaluate_split, m
 from experiments.prepare_mpd import MANIFEST, ROI_DIR, ROOT, load_manifest
 from palmverify.vision.deep_matcher import cosine_similarity
 from palmverify.vision.encoders import PalmEncoder, load_encoder
-from palmverify.vision.roi import CROP_VERSION, LANDMARK_MODEL, CaptureError, PalmCropper
+from palmverify.vision.roi import LANDMARK_MODEL, CaptureError, PalmCropper, default_cropper_model
 
 RAW_DIR = ROOT / "MPDv2" / "original palms" / "PalmSet" / "PalmSet"
 
@@ -80,6 +80,7 @@ def main() -> None:
     parser.add_argument("--roi-dir", type=Path, default=ROI_DIR)
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--landmarker", type=Path, default=ROOT / "artifacts" / LANDMARK_MODEL)
+    parser.add_argument("--detector", type=Path, help="Backend palm ROI detector (.pt or .task).")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--batch-size", type=int, default=32)
@@ -97,11 +98,12 @@ def main() -> None:
     if args.checkpoint and encoder.manifest_sha256 != manifest_hash:
         parser.error("The checkpoint and evaluation manifest use different data splits.")
     raw_paths = {p.stem: p for p in args.raw_dir.iterdir() if p.suffix.lower() == ".jpg"}
-    cropper = PalmCropper(args.landmarker)
+    cropper_model = args.detector or default_cropper_model(args.landmarker.parent, args.landmarker)
+    cropper = PalmCropper(cropper_model, device=args.device)
     try:
         results = {}
         for split, seed in PAIR_SEEDS.items():
-            print(f"{split}: cropping original photos", flush=True)
+            print(f"{split}: cropping original photos ({cropper.crop_version})", flush=True)
             subset = split_samples(samples, split)
             if args.photos_per_session is not None:
                 subset = [sample for sample in subset if int(sample.photo) <= args.photos_per_session]
@@ -113,10 +115,10 @@ def main() -> None:
     capture_threshold = choose_threshold(*results["validation"][0])
     official_threshold = choose_threshold(*results["validation"][1])
     report = {
-        "crop_version": CROP_VERSION,
+        "crop_version": cropper.crop_version,
         "encoder": encoder.name,
         "checkpoint_sha256": encoder.fingerprint,
-        "landmarker_sha256": sha256(args.landmarker.read_bytes()).hexdigest(),
+        "landmarker_sha256": cropper.model_sha256,
         "checkpoint_epoch": encoder.epoch,
         "manifest_sha256": manifest_hash,
         "photos_per_session_limit": args.photos_per_session,

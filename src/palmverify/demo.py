@@ -49,7 +49,7 @@ def main():
         command += ["--checkpoint", config["checkpoint"]]
     else:
         command += ["--dinov2", config.get("dinov2", "artifacts/dinov2-small")]
-    for key in ("calibration", "landmarker", "identify_threshold"):
+    for key in ("calibration", "landmarker", "detector", "identify_threshold"):
         if config.get(key) is not None:
             command += ["--" + key.replace("_", "-"), str(config[key])]
     opener = build_opener(ProxyHandler({}))
