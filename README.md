@@ -75,7 +75,7 @@ uv 直接执行下表命令。Miniconda 每次新开终端先执行 `conda activ
 | `demo.example.json` / `demo.json` | 共享启动示例 / 本机私有配置 |
 | [AGENTS.md](AGENTS.md) | Agent 与组员的任务入口、修改和验证约定 |
 
-新组员从[文档导航](docs/README.md)选择阅读路线。后续应用开发在 `codex/app-integration` 分支推进，完成联调后再合入 `main`。
+组员从[文档导航](docs/README.md)选择阅读路线。
 
 ## 参考资料
 
