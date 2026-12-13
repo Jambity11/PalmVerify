@@ -81,7 +81,7 @@ export function avatarNode(person, token, className = "avatar") {
   return node;
 }
 
-export function resultCard(target, result, token) {
+export function resultCard(target, result, token, {showScore = true} = {}) {
   target.replaceChildren();
   const status = result?.status || "idle";
   target.dataset.status = status;
@@ -90,12 +90,16 @@ export function resultCard(target, result, token) {
   const heading = document.createElement("h2");
   heading.textContent = ({matched: result?.name, enrolled: `${result?.name}录入完成`,
     sample: `已采集 ${result?.count} / 3 张`, unknown: "未匹配到已录入人物",
-    empty: "先录入第一位成员", idle: "等待刷掌"})[status] || "等待刷掌";
+    empty: "先录入第一位成员", idle: "等待手机拍摄", processing: "正在处理照片",
+    enrollment_wait: "等待手机采集", retry: "这张需要重拍"})[status] || "等待手机拍摄";
   const detail = document.createElement("p");
-  detail.textContent = matched ? `${handName(result.side)}${status === "matched" ? ` · 相似度 ${scoreText(result.score)}` : " · 已保存掌纹模板"}` :
-    status === "sample" ? "稍微换个角度，继续点拍摄" : "在手机上看准掌心，再点「拍摄并识别」";
+  detail.textContent = matched ? `${handName(result.side)}${status === "enrolled" ? " · 已保存掌纹模板" : showScore ? ` · 相似度 ${scoreText(result.score)}` : " · 已匹配"}` :
+    ({sample: "稍微换个角度，再开始采集下一张", empty: "在电脑的人员库发起录入",
+      processing: "电脑已收到照片，正在分析掌心", enrollment_wait: "在手机上开始采集这一张",
+      retry: result?.message})[status] || "在手机上看准掌心，再点「拍摄并识别」";
   const time = document.createElement("span"); time.className = "result-time";
-  time.textContent = result?.timestamp ? new Date(result.timestamp).toLocaleTimeString("zh-CN", {hour12:false}) : "手机采集 · 电脑识别";
+  time.hidden = !result?.timestamp;
+  if (result?.timestamp) time.textContent = new Date(result.timestamp).toLocaleTimeString("zh-CN", {hour12:false});
   target.append(heading, detail, time);
 }
 

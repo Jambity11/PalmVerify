@@ -10,6 +10,7 @@ Thumbs.db
 *.sqlite3
 /MPDv2/
 /artifacts/*
+!/artifacts/README.md
 !/artifacts/dinov2-capture-report.json
 !/artifacts/dfg_detector.pt
 !/artifacts/dfg_detector_report.json

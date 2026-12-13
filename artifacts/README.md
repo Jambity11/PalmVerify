@@ -1,0 +1,57 @@
+# 模型与实验产物
+
+从[项目导读](../README.md)启动应用；模型结构见[系统架构](../docs/architecture.md)，训练方法见[两阶段模型训练](../docs/training.md)。
+
+## 当前正式模型
+
+| 路径 | 用途 | Git 管理 |
+| --- | --- | --- |
+| `dfg_detector.pt` | DFG / ResNet18-FPN 掌心关键点定位权重 | 是 |
+| `dfg_detector_report.json` | 定位、裁剪重叠度与失败率报告 | 是 |
+| `mobilefacenet/best.pt` | 第 31 轮的 MobileFaceNet 特征权重 | 是 |
+| `mobilefacenet/capture_report.json` | DFG + MobileFaceNet 的原图标定报告，服务启动时校验模型指纹 | 是 |
+| `mobilefacenet/roi_report.json` | 官方 ROI 配对评估 | 是 |
+| `mobilefacenet/extended_benchmark.json` | 跨机型、1:N 及 CPU 联调结果 | 是 |
+| `mobilefacenet/train.log` | 正式特征训练日志 | 是 |
+| `hand_landmarker.task` | 手机实时取景的 MediaPipe 模型，可由下载脚本生成 | 本地 |
+| `tools/cloudflared.exe` | 手机 HTTPS 入口所需的隧道客户端 | 本地 |
+
+正式应用配置三项：`checkpoint=artifacts/mobilefacenet/best.pt`、`detector=artifacts/dfg_detector.pt`、`calibration=artifacts/mobilefacenet/capture_report.json`。后端自动选择定位器时也优先使用已有的 `dfg_detector.pt`；显式配置方便确认当前组合。
+
+## 按需保留的本地产物
+
+| 路径 | 内容与处理方式 |
+| --- | --- |
+| `mpd_roi.csv` | 固定的受试者划分清单；训练、复现和成绩对照时保留 |
+| `*.sqlite3` | 已录入人物与特征模板；由 `demo.json` 的 `database` 指定，清理前单独备份 |
+| `mpd-demo-10.json`、`*.pca.json` | 本机演示录入清单及可选的二维投影文件。重建方法见[掌纹特征分布](../docs/phone-console.md#掌纹特征分布)。 |
+| `dinov2-small/`、`dinov2-capture*.json` | 早期 DINOv2 对照模型和报告；需要运行对照时显式选择相应 MediaPipe 定位器 |
+| `ccnet/` | 历史 CCNet 权重、报告与实现核对材料，供后续对照研究；重新运行前准备适配代码及依赖 |
+| `ccnet/eval-deps/` | 此前安装在项目内的实验依赖；结束该实验后可清理，需要时按环境记录重新安装 |
+| `lbp_baseline.json` | LBP 基线结果，课程报告对照材料 |
+| `raw-crop-check.jpg`、`roi-crop-comparison.png` | 本地裁剪检查图 |
+| `roi_cache_224/`、`dfg_cache/` | 训练脚本从原数据生成的缩放缓存，可重建 |
+| `runs/<实验名>/` | 后续模型实验各自的权重、日志和报告 |
+| `*.tar` | 按需生成的上传包；源数据与代码保存好后可清理 |
+
+部分历史文件仅在已有开发机上存在。早期 `mobilefacenet-check/`、`mobilefacenet-smoke/` 及上传快照已在本机清理；脚本运行时可能再次创建。
+
+## 新实验的保存方式
+
+现有正式模型路径由启动配置引用，保留原位。新实验使用独立运行目录，例如：
+
+```text
+artifacts/runs/roi-augmentation/
+├── dfg_detector.pt
+├── dfg_detector_report.json
+└── mobilefacenet/
+    ├── best.pt
+    ├── last.pt
+    ├── train.log
+    ├── roi_report.json
+    └── capture_report.json
+```
+
+记录数据清单指纹、模型指纹、裁剪版本及命令。确认新组合后，在本地 `demo.json` 指向对应文件。模型切换后重新采集人员模板。
+
+`.gitignore` 仅放行本页和当前正式模型、报告，以及共享的 DINOv2 报告。新增正式产物时有选择地调整忽略规则；数据集、缓存、上传包和人员数据库在本地管理。

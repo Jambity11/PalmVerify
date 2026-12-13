@@ -1,79 +1,93 @@
-# AutoDL 完整运行
+# AutoDL 云端运行
 
-这份指南从上传开始，依次运行正式训练、官方 ROI 评估、原图阈值标定和手机验证服务。训练方法见[掌纹匹配训练](training.md)，数据划分和两种评估见[数据与评估](data-and-evaluation.md)。
+当前两个正式模型已经训练完成，日常电脑推理和手机采集按[项目导读](../README.md)运行。需要重训或进行模型改进时，再准备云端任务。训练参数和评估命令统一见[两阶段模型训练](training.md)。
 
-## 1. 上传文件
+## 1. 选择运行环境与数据
 
-AutoDL 基础镜像可选 PyTorch 2.5.1、Python 3.12、CUDA 12.4。用一张 RTX 3090 或 4090 即可启动首轮实验。把项目放在实例的数据盘 `/root/autodl-tmp`。[AutoDL 基础镜像](https://www.autodl.com/docs/base_config/) · [AutoDL 数据盘](https://www.autodl.com/docs/local_disk/)
+选择带 CUDA 版 PyTorch 的镜像，在该环境安装项目训练依赖；先用平台的文件工具或 SSH 在数据盘准备代码和照片，再启动需要 GPU 的任务。数据盘路径示例为 `/root/autodl-tmp/PalmVerify`。平台操作见 [AutoDL 文档](https://www.autodl.com/docs/)。
 
-| 本地文件 | 服务器用途 |
+| 任务 | 需要上传的数据 |
 | --- | --- |
-| `artifacts/palmverify-code.tar` | 代码、网页、样本清单和官方 MediaPipe 定位模型。已有旧代码包时上传新版覆盖。 |
-| `MPDv2/generations/2-ROI verification/ROI/` | 16,000 张官方 ROI，训练和官方 ROI 评估使用。已完整上传时直接沿用。 |
-| `artifacts/palmverify-capture-data.tar` | 现有 PalmSet 中用于标定和评估的 760 张原图，共约 5.25 GB，包含验证集和测试集的华为照片。 |
+| 训练 MobileFaceNet | 16,000 张官方 ROI + 固定 `mpd_roi.csv` |
+| 训练 DFG | 原始 JPG + 同名 MAT + 固定 `mpd_roi.csv` |
+| 原图标定与评估 | 验证 / 测试原图 + 官方 ROI + 两个模型权重 + 固定清单 |
+| 运行已训练应用 | 代码、网页、模型和标定报告；人员通过界面录入 |
 
-在 PalmVerify 仓库根目录打开本地 PowerShell。将示例地址和端口替换成 AutoDL 控制台给出的实际值。
+原图 RAR 按需解压；训练脚本读取解压后的文件。分卷和数据说明见[本地资料](data-and-evaluation.md#本地资料)。
+
+## 2. 从本地上传
+
+示例 SSH 地址为 `root@region-1.autodl.com`、端口 `35394`，使用前替换为自己实例的登录信息。
+
+在本地仓库根目录准备一个新上传包，包含代码、页面、固定清单与正式模型：
 
 ```powershell
-ssh -p 35394 root@region-1.autodl.com "mkdir -p /root/autodl-tmp/PalmVerify/data/originals"
-scp -P 35394 ./artifacts/palmverify-code.tar root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/
-scp -P 35394 ./artifacts/palmverify-capture-data.tar root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/
-scp -P 35394 -r "./MPDv2/generations/2-ROI verification/ROI" root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/data/
+tar -cf artifacts/palmverify-upload.tar --exclude __pycache__ .gitignore pyproject.toml README.md AGENTS.md demo.example.json src experiments web docs reference artifacts/mpd_roi.csv artifacts/dfg_detector.pt artifacts/dfg_detector_report.json artifacts/mobilefacenet artifacts/hand_landmarker.task
+ssh -p 35394 root@region-1.autodl.com "mkdir -p /root/autodl-tmp/PalmVerify/data"
+scp -P 35394 artifacts/palmverify-upload.tar root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/
 ```
 
-如果 ROI 在服务器的其他目录，把下文的 `data/ROI` 换成该目录。传输方式见 [AutoDL 上传说明](https://www.autodl.com/docs/scp/)。
+根据任务上传照片：
 
-## 2. 运行训练和标定
+```powershell
+scp -P 35394 -r "MPDv2/generations/2-ROI verification/ROI" root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/data/
+scp -P 35394 -r "MPDv2/original palms/PalmSet/PalmSet" root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/data/
+```
 
-在 AutoDL 用有卡模式开机，通过 SSH 或 JupyterLab 的 Terminal 进入服务器。
+上传后对应 `data/ROI/` 和 `data/PalmSet/`。只做特征训练时上传 ROI 即可；已在服务器保存的照片可继续沿用。大文件传输与可续传工具见 [AutoDL 上传说明](https://www.autodl.com/docs/scp/)。
+
+此前本机使用的旧代码包和 760 张照片包已清理，上述命令会从当前文件重新打包。
+
+## 3. 安装与检查
+
+登录服务器后：
 
 ```bash
 cd /root/autodl-tmp/PalmVerify
-tar -xf palmverify-code.tar
-tar -xf palmverify-capture-data.tar -C data/originals
-python -m pip install -e '.[training,capture,server]'
-python -c "import torch; print(torch.__version__); assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"
-find data/ROI -maxdepth 1 -type f -name '*.jpeg' | wc -l
-find data/originals -maxdepth 1 -type f -name '*.jpg' | wc -l
+tar -xf palmverify-upload.tar
+python -s -m pip install -e '.[training,capture,server]'
+python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0))"
 ```
 
-先确认输出的图片数是 16,000 和 760，再启动正式任务。
+确认 CUDA 可用并识别到租用的显卡。查看官方 ROI 文件数量和原图 / MAT 是否齐全，沿用随包上传的划分清单。
+
+## 4. 运行任务
+
+下面保存新实验到独立目录，保留上传的正式模型：
 
 ```bash
-mkdir -p artifacts/mobilefacenet
-nohup python -u -m experiments.run_pipeline --device cuda \
-  --roi-dir data/ROI --raw-dir data/originals \
-  --epochs 26 --batch-size 32 --workers 4 \
-  > artifacts/mobilefacenet/pipeline.log 2>&1 &
-tail -f artifacts/mobilefacenet/pipeline.log
+mkdir -p artifacts/runs/cloud/mobilefacenet
+nohup python -s -u -m experiments.train_detector --device cuda \
+  --raw-dir data/PalmSet --epochs 45 --batch-size 32 \
+  --output artifacts/runs/cloud/dfg_detector.pt \
+  --report artifacts/runs/cloud/dfg_detector_report.json \
+  > artifacts/runs/cloud/detector.log 2>&1 &
+tail -f artifacts/runs/cloud/detector.log
 ```
 
-按 `Ctrl+C` 可以退出日志查看。任务中断后，确认旧进程已经退出，再用相同训练参数加 `--resume` 重跑，并用 `>>` 追加日志。如果训练已结束，这条命令会从评估步骤继续生成报告。
-
-运行结束后，`artifacts/mobilefacenet/` 中有 `best.pt`、`last.pt`、`roi_report.json`、`capture_report.json` 和日志。官方 ROI 报告可以与 LBP 比较。原图报告则给出自动裁剪失败率、相同样本对上的验证表现，以及手机页面实际使用的阈值。两份报告来自不同输入条件。
-
-如果旧服务器任务已经完成了正式训练，可以沿用同一份样本清单和已有的 `best.pt`，只补跑原图标定。
+定位训练结束后，运行特征训练及两项评估：
 
 ```bash
-python -m experiments.evaluate_capture --device cuda \
-  --checkpoint artifacts/mobilefacenet/best.pt --roi-dir data/ROI --raw-dir data/originals \
-  --output artifacts/mobilefacenet/capture_report.json
+nohup python -s -u -m experiments.run_pipeline --device cuda \
+  --roi-dir data/ROI --raw-dir data/PalmSet \
+  --detector artifacts/runs/cloud/dfg_detector.pt \
+  --run-dir artifacts/runs/cloud/mobilefacenet \
+  --epochs 70 --batch-size 64 --learning-rate 0.05 \
+  > artifacts/runs/cloud/mobilefacenet/pipeline.log 2>&1 &
+tail -f artifacts/runs/cloud/mobilefacenet/pipeline.log
 ```
 
-## 3. 打开验证服务
+若沿用正式定位器，将 `--detector` 改为 `artifacts/dfg_detector.pt`。特征任务续训使用相同参数并追加 `--resume`，日志用 `>>` 追加；先确认旧任务已经退出。按 Ctrl+C 退出日志查看。
 
-在服务器目录运行以下命令，服务默认监听服务器本机的 8000 端口。
+## 5. 取回结果与本地演示
 
-```bash
-python -m palmverify.api --device cpu
-```
-
-再开一个**本地 PowerShell** 终端做 SSH 转发，连接保持打开。
+回到本地 PowerShell：
 
 ```powershell
-ssh -p 35394 -N -L 8000:127.0.0.1:8000 root@region-1.autodl.com
+New-Item -ItemType Directory -Force artifacts/runs | Out-Null
+scp -P 35394 -r root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/artifacts/runs/cloud artifacts/runs/
 ```
 
-在电脑浏览器打开 `http://127.0.0.1:8000` 可查看新版控制台。手机经 HTTPS 入口配对后，在专用取景页点按钮拍摄，电脑负责下发录入任务与显示结果。双端连接和入口域名配置见[电脑控制台与手机刷掌器](phone-console.md)。
+核对权重、定位报告、ROI 报告、原图标定报告和训练日志。将本地 `demo.json` 指向取回的模型与报告，再按[双端使用与配对](phone-console.md)运行 CPU 后端和手机采集。AutoDL 实例用于训练，日常演示可在笔记本完成。
 
-现场演示时，建议把服务器产出的 `best.pt` 和 `capture_report.json` 下载到本地 `artifacts/mobilefacenet/`，在笔记本安装同样的项目依赖。复制 `demo.example.json` 为本地 `demo.json`，填写自己的域名与隧道名，并配置 `checkpoint` 为 `artifacts/mobilefacenet/best.pt`、`calibration` 为 `artifacts/mobilefacenet/capture_report.json`。随后运行 `python -s -m palmverify.demo`，手机扫描控制台右侧二维码。人物和掌纹模板保存在 SQLite，调试预览保留在本次内存会话中。
+如需临时查看服务器控制台，可在远端运行 `python -s -m palmverify.api --device cpu`，本地另开终端执行 `ssh -p 35394 -N -L 8000:127.0.0.1:8000 root@region-1.autodl.com`，浏览器访问本机 8000 端口。手机相机入口按[HTTPS 配对教程](phone-console.md#域名与隧道配置教程)配置。

@@ -1,7 +1,10 @@
-import { $, api, avatarNode, handName, resultCard, scoreText, setQRCode, syncSession } from "./session.js?v=20261203-cleanup";
+import { $, api, avatarNode, handName, resultCard, scoreText, setQRCode, syncSession } from "./session.js?v=20261213-workbench";
+import { focusFeaturePerson, refreshFeatureMap, selectFeaturePerson } from "./feature-map.js?v=20261213-sample-points";
 
 let token, state, sync, qrAddress, renderedResult, peopleSignature, sampleSignature, avatarUrl, configuredOrigin;
-let avatarPreset = "cat", toastTimer;
+let avatarPreset = "cat", toastTimer, peoplePage = 0, managedId, enrollmentPersonId, selectedPersonId;
+let editing = false, submitting = false;
+const peoplePageSize = 5;
 const form = $("enrollment-form");
 const names = {cat:"小猫",dog:"小狗",rabbit:"兔子",fox:"狐狸",panda:"熊猫",bear:"小熊"};
 
@@ -18,13 +21,17 @@ function makeButton(label, action, className="button secondary") {
   return button;
 }
 
+function chooseAvatar(key) {
+  avatarPreset = key; $("person-avatar").value = "";
+  if (avatarUrl) URL.revokeObjectURL(avatarUrl);
+  avatarUrl = null;
+  $("avatar-preview").src = `/assets/avatars/${key}.png`;
+  for (const choice of $("avatar-choices").children) choice.setAttribute("aria-pressed", String(choice.dataset.avatar === key));
+}
+
 for (const [key, name] of Object.entries(names)) {
-  const button = makeButton(name, () => {
-    avatarPreset = key; $("person-avatar").value = "";
-    if (avatarUrl) URL.revokeObjectURL(avatarUrl);
-    $("avatar-preview").src = `/assets/avatars/${key}.png`;
-    for (const choice of $("avatar-choices").children) choice.setAttribute("aria-pressed", String(choice === button));
-  }, "avatar-choice");
+  const button = makeButton(name, () => chooseAvatar(key), "avatar-choice");
+  button.dataset.avatar = key;
   button.title = name; button.setAttribute("aria-label", name); button.setAttribute("aria-pressed", String(key === avatarPreset));
   const image = document.createElement("img"); image.src = `/assets/avatars/${key}.png`; image.alt = "";
   button.replaceChildren(image); $("avatar-choices").append(button);
@@ -37,71 +44,197 @@ $("person-avatar").addEventListener("change", () => {
   for (const choice of $("avatar-choices").children) choice.setAttribute("aria-pressed", "false");
 });
 
-function updateFields() {
-  const id = $("existing-person").value;
-  const person = state?.people.find(person => person.id === id);
-  $("new-person-fields").hidden = Boolean(id); $("person-name").required = !id;
-  const recorded = person?.sides.includes($("person-side").value);
-  $("replace-field").hidden = !recorded;
-  if (!recorded) $("replace-hand").checked = false;
+function enrollmentPerson() {
+  return state?.people.find(person => person.id === enrollmentPersonId);
 }
-$("existing-person").addEventListener("change", () => { $("replace-hand").checked = false; updateFields(); });
-$("person-side").addEventListener("change", () => { $("replace-hand").checked = false; updateFields(); });
 
-function prepareHand(person, side, replace) {
-  document.body.dataset.view = "work"; $("view-toggle").textContent = "演示模式"; $("view-toggle").setAttribute("aria-pressed", "false");
-  $("existing-person").value = person.id; $("person-side").value = side; updateFields();
-  $("replace-hand").checked = replace;
-  feedback(`已选择${person.name}的${handName(side)}，确认后下发到手机。`);
-  form.scrollIntoView({behavior:"smooth",block:"center"});
+function updateHandAction(person = enrollmentPerson()) {
+  const side = form.elements.namedItem("side").value;
+  const replacing = person?.sides.includes(side);
+  $("replace-note").hidden = !replacing;
+  const action = replacing ? "开始重录" : person ? "开始补录" : "开始录入";
+  $("send-task").textContent = side ? action + handName(side) : "开始手机录入";
+}
+
+function updateProfile() {
+  const person = enrollmentPerson();
+  const profile = $("selected-profile");
+  profile.hidden = !person;
+  profile.replaceChildren();
+  if (person) {
+    const name = document.createElement("strong"); name.textContent = person.name;
+    profile.append(avatarNode(person, token), name);
+  }
+  $("new-person-fields").hidden = Boolean(person);
+  $("person-name").required = !person;
+  for (const side of ["left", "right"]) {
+    const status = $(`hand-${side}-status`);
+    const recorded = Boolean(person?.sides.includes(side));
+    status.hidden = !person;
+    status.dataset.recorded = String(recorded);
+    status.textContent = recorded ? "已录入" : "待录入";
+  }
+  updateHandAction(person);
+}
+
+$("hand-picker").addEventListener("change", () => { feedback(""); updateHandAction(); });
+
+function prepareHand(person, side) {
+  if (submitting) return;
+  $("person-dialog").close();
+  enrollmentPersonId = person.id;
+  const choice = $(`hand-${side}`);
+  choice.checked = true;
+  updateProfile();
+  feedback("");
+  setEditing(true);
+  choice.focus({preventScroll:true});
+}
+
+function setEditing(open) {
+  editing = open;
+  form.hidden = !open;
+  $("enrollment-heading").textContent = open ? enrollmentPersonId ? "为已有人员录入" : "新建人物" : "掌纹录入";
+  $("close-enrollment").hidden = !open;
+  const enrolling = state?.task.mode === "enroll";
+  $("enrollment-panel").hidden = !open && !enrolling;
+  $("enrollment-progress").hidden = open || !enrolling;
+  if (!open) feedback("");
+}
+
+function renderPersonControls() {
+  const person = state.people.find(person => person.id === managedId);
+  if (!person) {
+    $("person-dialog").close();
+    return;
+  }
+  $("managed-person").textContent = person.name;
+  const controls = document.createElement("div"); controls.className = "person-hands";
+  for (const side of ["left", "right"]) {
+    const recorded = person.sides.includes(side);
+    const hand = document.createElement("div"); hand.className = "person-hand";
+    const label = document.createElement("span"); label.className = "hand-tag"; label.dataset.recorded = String(recorded);
+    label.textContent = `${handName(side)} ${recorded ? "已录入" : "待录入"}`;
+    const actions = document.createElement("div"); actions.className = "person-actions";
+    actions.append(makeButton(recorded ? "重录" : "录入", () => prepareHand(person, side)));
+    if (recorded) {
+      actions.append(makeButton("删除", async () => {
+        if (confirm(`删除${person.name}的${handName(side)}模板？`)) {
+          await api(`/api/people/${person.id}/hands/${side}`, token, {method:"DELETE"});
+        }
+      }, "button quiet danger"));
+    }
+    hand.append(label, actions); controls.append(hand);
+  }
+  const removePerson = makeButton("删除人物", async () => {
+    if (confirm(`删除${person.name}的档案和全部掌纹？`)) {
+      await api(`/api/people/${person.id}`, token, {method:"DELETE"});
+      $("person-dialog").close();
+    }
+  }, "text-button danger");
+  $("person-controls").replaceChildren(controls, removePerson);
 }
 
 function renderPeople() {
   const signature = JSON.stringify(state.people);
-  if (signature === peopleSignature) return;
-  peopleSignature = signature;
-  const selected = $("existing-person").value;
-  $("existing-person").replaceChildren(new Option("新建人物", ""));
-  $("people-list").replaceChildren(); $("people-count").textContent = `${state.people.length} 人`;
-  if (!state.people.length) {
-    const empty = document.createElement("p"); empty.className = "helper"; empty.textContent = "还没有人物档案，填写上方资料开始录入。"; $("people-list").append(empty);
+  if (signature !== peopleSignature) {
+    peopleSignature = signature;
+    if (selectedPersonId && !state.people.some(person => person.id === selectedPersonId)) {
+      selectedPersonId = null;
+      selectFeaturePerson(null);
+    }
+    if (enrollmentPersonId && !enrollmentPerson()) {
+      enrollmentPersonId = undefined;
+      if (editing) { setEditing(false); toast("该人物档案已删除，请重新选择。"); }
+    }
+    $("people-count").textContent = `${state.people.length} 人`;
+    if ($("person-dialog").open) renderPersonControls();
+    updateProfile();
+    renderPeoplePage();
   }
-  for (const person of state.people) {
-    $("existing-person").append(new Option(person.name, person.id));
-    const row = document.createElement("article"); row.className = "person-row";
-    const heading = document.createElement("div"); heading.className = "person-heading";
-    const meta = document.createElement("div"); meta.className = "person-meta";
-    const name = document.createElement("strong"); name.textContent = person.name;
-    const hands = document.createElement("small"); hands.textContent = person.sides.length ? person.sides.map(handName).join(" · ") : "待录入当前模型的掌纹";
-    meta.append(name, hands); heading.append(avatarNode(person, token), meta);
-    const controls = document.createElement("div"); controls.className = "person-hands";
+}
+
+function renderPeopleSelection() {
+  const person = state.people.find(candidate => candidate.id === selectedPersonId);
+  const summary = $("people-selection");
+  summary.hidden = !person;
+  summary.textContent = person ? person.sides.length ? `已选中 ${person.name}` : `${person.name} 暂无可定位的掌纹` : "";
+  for (const row of $("people-list").querySelectorAll(".person-row")) {
+    if (row.dataset.person === selectedPersonId) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  }
+}
+
+function selectPerson(personId, locate = false) {
+  if (!state) return;
+  const index = state.people.findIndex(person => person.id === personId);
+  selectedPersonId = index >= 0 ? personId : null;
+  selectFeaturePerson(selectedPersonId);
+  if (locate && selectedPersonId) focusFeaturePerson(selectedPersonId);
+  const targetPage = index >= 0 ? Math.floor(index / peoplePageSize) : peoplePage;
+  if (targetPage === peoplePage) renderPeopleSelection();
+  else { peoplePage = targetPage; renderPeoplePage(); }
+}
+
+function renderPeoplePage() {
+  const pages = Math.max(1, Math.ceil(state.people.length / peoplePageSize));
+  peoplePage = Math.max(0, Math.min(peoplePage, pages - 1));
+  $("people-pages").hidden = pages === 1;
+  $("people-page").textContent = `${peoplePage + 1} / ${pages}`;
+  $("people-prev").disabled = peoplePage === 0;
+  $("people-next").disabled = peoplePage === pages - 1;
+  $("people-list").replaceChildren();
+  if (!state.people.length) {
+    const empty = document.createElement("p"); empty.className = "helper"; empty.textContent = "还没有人物档案。"; $("people-list").append(empty);
+  }
+  const start = peoplePage * peoplePageSize;
+  for (const person of state.people.slice(start, start + peoplePageSize)) {
+    const entry = document.createElement("div"); entry.className = "person-entry";
+    const row = makeButton(person.name, () => selectPerson(person.id, true), "person-row");
+    row.dataset.person = person.id;
+    row.setAttribute("aria-label", `在图中定位 ${person.name}`);
+    const manage = makeButton("管理", () => {
+      selectPerson(person.id);
+      managedId = person.id;
+      renderPersonControls();
+      $("person-dialog").showModal();
+    }, "person-manage");
+    manage.setAttribute("aria-label", `管理 ${person.name} 的掌纹`);
+    manage.setAttribute("aria-haspopup", "dialog");
+    const meta = document.createElement("span"); meta.className = "person-meta";
+    const name = document.createElement("strong"); name.textContent = person.name; name.title = person.name;
+    const hands = document.createElement("span"); hands.className = "person-side-summary";
     for (const side of ["left", "right"]) {
       const recorded = person.sides.includes(side);
-      const hand = document.createElement("div"); hand.className = "person-hand";
       const label = document.createElement("span"); label.className = "hand-tag"; label.dataset.recorded=String(recorded);
-      label.textContent = `${handName(side)} · ${recorded ? "已录入" : "待录入"}`;
-      const actions = document.createElement("div"); actions.className = "person-actions";
-      const record = makeButton(recorded ? "重录" : "录入", () => prepareHand(person, side, recorded));
-      record.setAttribute("aria-label",`${recorded ? "重录" : "录入"}${person.name}的${handName(side)}`);
-      actions.append(record);
-      if (recorded) {
-        const remove = makeButton("删除", async () => {
-          if (confirm(`删除${person.name}的${handName(side)}模板？`)) await api(`/api/people/${person.id}/hands/${side}`, token, {method:"DELETE"});
-        }, "button quiet danger");
-        remove.setAttribute("aria-label",`删除${person.name}的${handName(side)}模板`); actions.append(remove);
-      }
-      hand.append(label,actions); controls.append(hand);
+      label.textContent = `${handName(side)} ${recorded ? "✓" : "—"}`;
+      label.setAttribute("aria-label", `${handName(side)}${recorded ? "已录入" : "待录入"}`);
+      hands.append(label);
     }
-    const removePerson = makeButton("删除人物", async () => {
-      if (confirm(`删除${person.name}的档案和全部掌纹？`)) await api(`/api/people/${person.id}`, token, {method:"DELETE"});
-    }, "text-button danger");
-    removePerson.setAttribute("aria-label",`删除人物${person.name}`);
-    const footer = document.createElement("div"); footer.className="person-footer"; footer.append(removePerson);
-    row.append(heading,controls,footer); $("people-list").append(row);
+    meta.append(name, hands);
+    row.replaceChildren(avatarNode(person, token), meta);
+    entry.append(row, manage); $("people-list").append(entry);
   }
-  if (state.people.some(person => person.id === selected)) $("existing-person").value = selected;
-  updateFields();
+  renderPeopleSelection();
 }
+
+$("pca-plot").closest(".pca-panel").addEventListener("pca-select", event => {
+  selectPerson(event.detail.personId, event.detail.locate);
+});
+$("people-prev").addEventListener("click", () => { peoplePage--; renderPeoplePage(); });
+$("people-next").addEventListener("click", () => { peoplePage++; renderPeoplePage(); });
+$("new-person").addEventListener("click", () => {
+  if (enrollmentPersonId || !editing) {
+    $("hand-left").checked = false;
+    $("hand-right").checked = false;
+  }
+  enrollmentPersonId = undefined;
+  updateProfile(); feedback(""); setEditing(true); $("person-name").focus({preventScroll:true});
+});
+$("close-enrollment").addEventListener("click", () => { setEditing(false); $("new-person").focus(); });
+$("open-debug").addEventListener("click", () => {
+  $("debug-panel").showModal();
+});
 
 function renderSamples() {
   const signature = JSON.stringify([state.task.id, state.samples.map(s=>s.id), state.busy]);
@@ -114,7 +247,12 @@ function renderSamples() {
       const image = document.createElement("img"); image.src = sample.debug.roi; image.alt = `第 ${index+1} 张掌心 ROI`;
       const remove = makeButton("重拍", () => api(`/api/studio/samples/${sample.id}`, token, {method:"DELETE"}), "");
       remove.disabled = state.busy; item.append(image, remove);
-    } else item.textContent = String(index+1);
+    } else {
+      const placeholder = document.createElement("span"); placeholder.className = "sample-placeholder";
+      const number = document.createElement("strong"); number.textContent = `第 ${index + 1} 张`;
+      const label = document.createElement("span"); label.textContent = "待拍";
+      placeholder.append(number, label); item.append(placeholder);
+    }
     $("samples").append(item);
   }
 }
@@ -144,37 +282,61 @@ function renderDebug(result) {
   $("debug-timing").textContent = debug ? `定位与裁剪 ${debug.crop_ms} ms · 特征提取 ${debug.embedding_ms} ms · 服务端处理 ${result.server_ms} ms` : "";
 }
 
+function renderMatchScore(result) {
+  const scored = ["matched", "unknown"].includes(result?.status) &&
+    Number.isFinite(result.score) && Number.isFinite(result.threshold);
+  $("match-score").hidden = !scored;
+  if (!scored) return;
+  $("match-score-value").textContent = `${result.status === "matched" ? "相似度" : "最高分"} ${scoreText(result.score)}`;
+  $("match-threshold").textContent = `阈值 ${scoreText(result.threshold)}`;
+  const position = value => `${(Math.max(-1, Math.min(1, value)) + 1) * 50}%`;
+  $("match-score-fill").style.width = position(result.score);
+  $("match-threshold-marker").style.left = position(result.threshold);
+}
+
 function render(next) {
+  if (state && next.sequence < state.sequence) return;
+  const projectionChanged = !state || state.latest?.capture_id !== next.latest?.capture_id ||
+    JSON.stringify(next.people) !== peopleSignature;
   state = next;
+  if (projectionChanged && document.body.dataset.view === "work") void refreshFeatureMap(token);
   for (const id of ["phone-status", "card-phone-status"]) {
     $(id).textContent = state.phone_connected ? "采集端已连接" : "等待采集端连接";
     $(id).dataset.connected = String(state.phone_connected);
   }
+  $("pair-card").dataset.connected = String(state.phone_connected);
   $("unpair").hidden = !state.phone_connected;
   $("open-local-scanner").href = state.local_scanner_url || "/scan";
   $("tunnel-status").textContent = state.tunnel.message;
-  $("session-notice").textContent = state.notice;
   $("model-info").textContent = `特征模型 ${state.model}`;
   $("threshold-info").textContent = `当前识别阈值 ${scoreText(state.threshold)}`;
   const enrolling = state.task.mode === "enroll";
-  $("mode-label").textContent = enrolling ? `正在录入 · ${state.task.name}` : "刷掌识别";
-  $("identify-mode").hidden = !enrolling; $("enrollment-progress").hidden = !enrolling;
+  $("mode-label").textContent = enrolling ? "录入状态" : "刷掌识别";
+  form.hidden = !editing;
+  $("enrollment-panel").hidden = !editing && !enrolling;
+  $("enrollment-progress").hidden = editing || !enrolling;
   $("task-label").textContent = enrolling ? `${state.task.name} · ${handName(state.task.side)}` : "";
   $("task-count").textContent = `已通过 ${state.samples.length} / 3 张${state.phone_connected ? "" : " · 等待手机连接"}`;
-  $("send-task").disabled = state.busy;
-  $("profile-fields").disabled = state.busy;
+  $("new-person").disabled = state.busy || submitting;
+  $("close-enrollment").disabled = submitting;
+  $("send-task").disabled = state.busy || submitting;
+  $("profile-fields").disabled = state.busy || submitting;
   renderPeople(); renderSamples();
-  const resultKey = state.latest?.capture_id || "empty";
+  const result = state.busy ? {status: "processing"} : state.latest;
+  const resultKey = result?.capture_id || (state.busy ? "processing" : `idle-${state.task.id}`);
   if (renderedResult !== resultKey) {
-    renderedResult = resultKey; resultCard($("main-result"), state.latest, token); renderDebug(state.latest);
+    renderedResult = resultKey;
+    resultCard($("main-result"), result || (enrolling ? {status: "enrollment_wait"} : null), token, {showScore:false});
+    renderDebug(result);
+    renderMatchScore(result);
   }
-  $("timing").textContent = state.busy ? "正在处理…" : state.latest ? `${Math.round(state.latest.server_ms)} ms 服务端` : "";
+  $("session-notice").textContent = result ? "" : state.notice;
+  $("timing").textContent = Number.isFinite(result?.server_ms) ? `后端 ${Math.round(result.server_ms)} ms` : "";
   $("copy-link").disabled = !state.phone_url;
   $("tunnel-status").dataset.status = state.tunnel.status;
   if (configuredOrigin !== state.public_url) {
     configuredOrigin = state.public_url;
     $("public-url").value = state.public_url || "";
-    if (!state.public_url) $("connection-settings").open = true;
   }
   if (qrAddress !== state.phone_url) {
     const address = qrAddress = state.phone_url;
@@ -196,35 +358,43 @@ function render(next) {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
+  if (submitting || !state || state.busy) return;
   if (state?.task.mode === "enroll" && state.samples.length && !confirm("切换采集任务将清空当前尚未保存的样本，继续吗？")) return;
-  const personId = $("existing-person").value;
-  if (personId && !$("replace-field").hidden && !$("replace-hand").checked) { feedback("这只手已录入。重新采集时请勾选更新模板。", true); return; }
-  const data = new FormData(); data.set("side",$("person-side").value);
-  if (personId) { data.set("person_id",personId); data.set("replace",String($("replace-hand").checked)); }
+  const person = enrollmentPerson();
+  const side = form.elements.namedItem("side").value;
+  const data = new FormData(); data.set("side",side);
+  if (person) { data.set("person_id",person.id); data.set("replace",String(person.sides.includes(side))); }
   else {
     data.set("name",$("person-name").value.trim());
     const file = $("person-avatar").files[0];
     if (file) data.set("avatar",file);
-    else if (avatarPreset) {
+  }
+  submitting = true;
+  const preset = !person && !data.has("avatar") ? avatarPreset : null;
+  render(state);
+  try {
+    if (preset) {
       try {
-        const response = await fetch(`/assets/avatars/${avatarPreset}.png`);
+        const response = await fetch(`/assets/avatars/${preset}.png`);
         if (!response.ok) throw new Error();
-        data.set("avatar",await response.blob(),`${avatarPreset}.png`);
+        data.set("avatar",await response.blob(),`${preset}.png`);
       } catch { feedback("头像加载失败，请刷新页面或选择上传头像。",true); return; }
     }
+    const next = await api("/api/studio/enrollment",token,{method:"POST",body:data});
+    render(next);
+    if (!person) { form.reset(); chooseAvatar("cat"); updateHandAction(); }
+    setEditing(false);
   }
-  $("send-task").disabled = true;
-  try { await api("/api/studio/enrollment",token,{method:"POST",body:data}); feedback("任务已下发，请在手机上拍摄三张掌心照片。"); }
   catch(error) { feedback(error.message,true); }
-  finally { $("send-task").disabled = state?.busy || false; }
+  finally { submitting = false; render(state); }
 });
 
 async function identifyMode() {
   if (state?.task.mode==="enroll" && state.samples.length && !confirm("结束这次采集并清空未保存样本？")) return;
-  try { await api("/api/studio/identify-mode",token,{method:"POST"}); feedback(""); }
+  try { render(await api("/api/studio/identify-mode",token,{method:"POST"})); feedback(""); }
   catch(error) { toast(error.message); }
 }
-$("cancel-task").addEventListener("click",identifyMode); $("identify-mode").addEventListener("click",identifyMode);
+$("cancel-task").addEventListener("click",identifyMode);
 $("copy-link").addEventListener("click",async()=> {
   try { await navigator.clipboard.writeText(state.phone_url); toast("手机配对链接已复制。"); }
   catch { toast("请选中二维码下方的入口链接复制。"); }
@@ -243,6 +413,7 @@ $("view-toggle").addEventListener("click",()=> {
   document.body.dataset.view = demo ? "demo":"work";
   $("view-toggle").textContent = demo ? "工作台模式":"演示模式";
   $("view-toggle").setAttribute("aria-pressed",String(demo));
+  if (!demo && token) void refreshFeatureMap(token);
 });
 window.addEventListener("pagehide",()=>sync?.close());
 
@@ -256,4 +427,5 @@ try {
   $("session-notice").textContent=error.message; feedback(error.message,true);
   $("send-task").disabled=true; $("copy-link").disabled=true;
   $("qr-message").textContent="本地服务连接失败，请查看启动终端。";
+  $("pca-status").textContent="本地服务暂未连接。";
 }
