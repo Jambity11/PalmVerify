@@ -1,10 +1,17 @@
 """Persist one versioned palm template per account and hand in SQLite."""
 
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 
 import numpy as np
+
+
+@dataclass(frozen=True)
+class EnrollmentProjection:
+    basis_id: str
+    points: np.ndarray
 
 
 class TemplateStore:
@@ -21,6 +28,11 @@ class TemplateStore:
                 "CREATE TABLE IF NOT EXISTS people ("
                 "id TEXT PRIMARY KEY, name TEXT NOT NULL, avatar BLOB)"
             )
+            database.execute(
+                "CREATE TABLE IF NOT EXISTS pca_samples ("
+                "account TEXT NOT NULL, side TEXT NOT NULL, basis_id TEXT NOT NULL, "
+                "points BLOB NOT NULL CHECK(length(points) = 48), PRIMARY KEY (account, side))"
+            )
 
     def get(self, account: str, side: str) -> tuple[str, np.ndarray] | None:
         with closing(sqlite3.connect(self.path)) as database:
@@ -35,7 +47,14 @@ class TemplateStore:
     def save_person_hand(
         self, person_id: str, name: str | None, avatar: bytes | None,
         side: str, version: str, feature: np.ndarray, replace: bool = False,
+        *, projection: EnrollmentProjection | None = None,
     ) -> bool:
+        projected = None
+        if projection is not None:
+            points = np.asarray(projection.points, dtype="<f8")
+            if points.shape != (3, 2) or not np.isfinite(points).all():
+                raise ValueError("Expected three finite PCA coordinates.")
+            projected = points.tobytes()
         with closing(sqlite3.connect(self.path)) as database, database:
             if name is not None:
                 database.execute(
@@ -52,7 +71,15 @@ class TemplateStore:
                 f"ON CONFLICT(account, side) {conflict}",
                 (side, version, feature.astype("<f4").tobytes(), person_id),
             )
-            return row.rowcount == 1
+            if row.rowcount != 1:
+                return False
+            database.execute("DELETE FROM pca_samples WHERE account = ? AND side = ?", (person_id, side))
+            if projection is not None:
+                database.execute(
+                    "INSERT INTO pca_samples (account, side, basis_id, points) VALUES (?, ?, ?, ?)",
+                    (person_id, side, projection.basis_id, projected),
+                )
+            return True
 
     def people(self, version: str) -> list[dict]:
         with closing(sqlite3.connect(self.path)) as database:
@@ -84,6 +111,24 @@ class TemplateStore:
             for person_id, name, has_avatar, side, feature in rows
         ]
 
+    def gallery_templates(
+        self, version: str, basis_id: str,
+    ) -> list[tuple[str, str, str, np.ndarray, np.ndarray | None]]:
+        with closing(sqlite3.connect(self.path)) as database:
+            rows = database.execute(
+                "SELECT people.id, name, templates.side, feature, points "
+                "FROM templates JOIN people ON people.id = templates.account "
+                "LEFT JOIN pca_samples ON pca_samples.account = templates.account "
+                "AND pca_samples.side = templates.side AND pca_samples.basis_id = ? "
+                "WHERE templates.version = ?",
+                (basis_id, version),
+            ).fetchall()
+        return [
+            (person_id, name, side, np.frombuffer(feature, dtype="<f4"),
+             np.frombuffer(points, dtype="<f8").reshape(3, 2) if points is not None else None)
+            for person_id, name, side, feature, points in rows
+        ]
+
     def avatar(self, person_id: str) -> bytes | None:
         with closing(sqlite3.connect(self.path)) as database:
             row = database.execute("SELECT avatar FROM people WHERE id = ?", (person_id,)).fetchone()
@@ -91,13 +136,17 @@ class TemplateStore:
 
     def delete_person(self, person_id: str) -> bool:
         with closing(sqlite3.connect(self.path)) as database, database:
+            database.execute("DELETE FROM pca_samples WHERE account = ?", (person_id,))
             database.execute("DELETE FROM templates WHERE account = ?", (person_id,))
             return database.execute("DELETE FROM people WHERE id = ?", (person_id,)).rowcount == 1
 
     def delete_hand(self, person_id: str, side: str) -> bool:
         with closing(sqlite3.connect(self.path)) as database, database:
-            return database.execute(
+            deleted = database.execute(
                 "DELETE FROM templates WHERE account = ? AND side = ? "
                 "AND EXISTS (SELECT 1 FROM people WHERE id = ?)",
                 (person_id, side, person_id),
             ).rowcount == 1
+            if deleted:
+                database.execute("DELETE FROM pca_samples WHERE account = ? AND side = ?", (person_id, side))
+            return deleted

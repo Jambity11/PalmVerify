@@ -2,7 +2,10 @@
   "public_url": "",
   "tunnel_name": "palmverify",
   "cloudflared": "artifacts/tools/cloudflared.exe",
-  "dinov2": "artifacts/dinov2-small",
+  "checkpoint": "artifacts/mobilefacenet/best.pt",
+  "detector": "artifacts/dfg_detector.pt",
+  "calibration": "artifacts/mobilefacenet/capture_report.json",
+  "identify_threshold": 0.43,
   "database": "artifacts/demo.sqlite3",
   "device": "cpu",
   "port": 8000

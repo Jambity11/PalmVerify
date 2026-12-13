@@ -1,4 +1,4 @@
-"""Single-process desktop/phone pairing and manually triggered capture sessions."""
+"""Single-process desktop/phone pairing and capture sessions."""
 
 import asyncio
 from datetime import datetime, timezone
@@ -13,6 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, Web
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
+from palmverify.projection import PalmProjection
 from palmverify.verification import SampleRejected, TemplateExists
 from palmverify.vision.deep_matcher import cosine_similarity
 from palmverify.vision.roi import CaptureError
@@ -46,6 +47,8 @@ class Studio:
         self.avatar = None
         self.busy = None
         self.latest = None
+        self.projection: PalmProjection | None = None
+        self.projected_capture: tuple[str, list[float]] | None = None
         self.notice = "等待手机扫码连接。"
         self.tunnel = {"status": "external", "message": "可使用一键启动器，或保持已有隧道运行。"}
         self.verifier = None
@@ -97,6 +100,7 @@ class Studio:
     def identify_mode(self):
         self.task = {"id": uuid4().hex, "mode": "identify"}
         self.avatar = None
+        self.latest = None
 
 
 def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar) -> Studio:
@@ -133,6 +137,24 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     async def state(request: Request):
         studio.require(request)
         return studio.state()
+
+    @app.get("/api/studio/feature-map")
+    def feature_map(request: Request):
+        studio.require(request, "controller")
+        projection = studio.projection
+        if projection is None:
+            return {"available": False}
+        result, projected = studio.latest, studio.projected_capture
+        query = None
+        if result and projected and result["capture_id"] == projected[0]:
+            query = {key: result[key] for key in (
+                "capture_id", "status", "id", "name", "side", "score", "threshold",
+            ) if key in result}
+            query["xy"] = projected[1]
+        return {
+            "available": True, "variance": projection.variance, "radius": projection.plot_radius,
+            "groups": projection.gallery(studio.verifier.store), "query": query,
+        }
 
     @app.post("/api/studio/qr")
     async def paired_qr(request: Request):
@@ -320,9 +342,11 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                               "count": len(studio.samples)}
                     if len(studio.samples) == 3:
                         try:
+                            features = [sample["feature"] for sample in studio.samples]
+                            projection = studio.projection.project_enrollment(features) if studio.projection else None
                             person_id = studio.verifier.save_person_features(
-                                task["person_id"], task["name"], studio.avatar, task["side"],
-                                [s["feature"] for s in studio.samples], task["replace"],
+                                task["person_id"], task["name"], studio.avatar, task["side"], features,
+                                task["replace"], projection=projection,
                             )
                         except Exception:
                             studio.samples.pop()
@@ -335,6 +359,9 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                         studio.notice = f"已采集 {len(studio.samples)} / 3 张，换一个小角度继续拍摄。"
                 else:
                     result = await run_in_threadpool(studio.verifier.identify_feature, feature)
+                    if studio.projection is not None:
+                        point = studio.projection.project(feature)
+                        studio.projected_capture = (capture_id, point) if point is not None else None
                     studio.notice = "识别完成，可以继续拍摄。"
                 result.update(
                     capture_id=capture_id, debug=debug,
@@ -344,7 +371,13 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 studio.latest = result
                 return result
         except (CaptureError, SampleRejected, TemplateExists) as exc:
-            studio.notice = str(exc)
+            if task_id == studio.task["id"]:
+                studio.notice = str(exc)
+                studio.latest = {
+                    "status": "retry", "message": str(exc), "capture_id": capture_id,
+                    "server_ms": round((perf_counter() - start) * 1000, 1),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
             raise HTTPException(422, str(exc)) from exc
         finally:
             studio.busy = None

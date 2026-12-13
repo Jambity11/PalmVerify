@@ -13,7 +13,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image, ImageDraw
 
-from palmverify.storage import TemplateStore
+from palmverify.storage import EnrollmentProjection, TemplateStore
 from palmverify.vision.deep_matcher import cosine_similarity
 from palmverify.vision.encoders import load_encoder
 from palmverify.vision.roi import PalmCropper, decode_image, default_cropper_model
@@ -99,6 +99,7 @@ class PalmVerifier:
     def save_person_features(
         self, person_id: str | None, name: str, avatar: bytes | None,
         side: str, features: list[np.ndarray], replace: bool = False,
+        *, projection: EnrollmentProjection | None = None,
     ) -> str:
         if len(features) != PERSON_SAMPLE_COUNT:
             raise ValueError("Exactly three enrollment samples are required.")
@@ -110,6 +111,7 @@ class PalmVerifier:
         account = person_id or uuid4().hex
         if not self.store.save_person_hand(
             account, None if person_id else name, avatar, side, self.version, template, replace,
+            projection=projection,
         ):
             raise TemplateExists("该人物已录入这只手，或档案已不可用。请选择另一只手。")
         return account

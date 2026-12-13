@@ -14,6 +14,7 @@ import uvicorn
 from PIL import Image, ImageOps
 
 from palmverify.verification import PalmVerifier
+from palmverify.projection import PalmProjection
 from palmverify.vision.roi import LANDMARK_MODEL, CaptureError, decode_image
 from palmverify.studio import install_studio, public_origin
 
@@ -73,6 +74,7 @@ def create_app(
             checkpoint, calibration, landmarker, database, device, dinov2, identify_threshold, detector,
         )
         app.state.studio.verifier = app.state.verifier
+        app.state.studio.projection = PalmProjection.load(database, app.state.verifier.version)
         try:
             yield
         finally:

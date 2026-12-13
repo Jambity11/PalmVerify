@@ -1,0 +1,4 @@
+# Windows CPU demo. Install after activating the PalmVerify Conda environment.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
+-e .[training,capture,server]
