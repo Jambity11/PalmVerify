@@ -10,6 +10,7 @@
 | `dfg_detector_report.json` | 定位、裁剪重叠度与失败率报告 | 是 |
 | `mobilefacenet/best.pt` | 第 31 轮的 MobileFaceNet 特征权重 | 是 |
 | `mobilefacenet/capture_report.json` | DFG + MobileFaceNet 的原图标定报告，服务启动时校验模型指纹 | 是 |
+| `mobilefacenet/capture_report.enrollment.json` | 三张录入同手检查的验证阈值、测试结果与模型指纹 | 是 |
 | `mobilefacenet/roi_report.json` | 官方 ROI 配对评估 | 是 |
 | `mobilefacenet/extended_benchmark.json` | 跨机型、1:N 及 CPU 联调结果 | 是 |
 | `mobilefacenet/train.log` | 正式特征训练日志 | 是 |
@@ -17,6 +18,8 @@
 | `tools/cloudflared.exe` | 手机 HTTPS 入口所需的隧道客户端 | 本地 |
 
 正式应用配置三项：`checkpoint=artifacts/mobilefacenet/best.pt`、`detector=artifacts/dfg_detector.pt`、`calibration=artifacts/mobilefacenet/capture_report.json`。后端自动选择定位器时也优先使用已有的 `dfg_detector.pt`；显式配置方便确认当前组合。
+
+部署时将同目录的 `capture_report.enrollment.json` 一起复制。服务使用其验证集阈值检查三张录入照，并核对模型指纹、裁剪版本和数据清单。缺少配套文件时沿用原报告的配对阈值检查录入。复现流程见[三张照片的录入检查](../docs/data-and-evaluation.md#三张照片的录入检查)。
 
 ## 按需保留的本地产物
 

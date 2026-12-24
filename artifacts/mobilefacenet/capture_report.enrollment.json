@@ -1,0 +1,49 @@
+{
+  "checkpoint_sha256": "4c0f70a1a096e53db5fdac0befc510d370032dad23ec75f7f089de300f4ed3f6",
+  "landmarker_sha256": "44035a0fa803ff0bf232500969709ba0900bb2635be6a4380c6033329a961c3b",
+  "crop_version": "dfg-detector-v1",
+  "manifest_sha256": "a180c6bab27b1e062fe6c55b71a282ca4b1ba66af8f6e7bb9f58ac7cf9c4d464",
+  "protocol": "Huawei session 1. All same-hand triples vs two from one hand plus one from a different hand. Minimum pair score, validation EER.",
+  "validation": {
+    "photos": 160,
+    "failed": 0,
+    "hands": 16,
+    "same": 1920,
+    "mixed": 108000,
+    "pair_baseline": {
+      "threshold": 0.23315244913101196,
+      "same_rejected": 0,
+      "mixed_accepted": 2225,
+      "same_reject_rate": 0.0,
+      "mixed_accept_rate": 0.02060185185185185
+    },
+    "triplet_gate": {
+      "threshold": 0.2600151300430298,
+      "same_rejected": 21,
+      "mixed_accepted": 1304,
+      "same_reject_rate": 0.0109375,
+      "mixed_accept_rate": 0.012074074074074074
+    }
+  },
+  "test": {
+    "photos": 220,
+    "failed": 0,
+    "hands": 22,
+    "same": 2640,
+    "mixed": 207900,
+    "pair_baseline": {
+      "threshold": 0.23315244913101196,
+      "same_rejected": 62,
+      "mixed_accepted": 3710,
+      "same_reject_rate": 0.023484848484848483,
+      "mixed_accept_rate": 0.017845117845117844
+    },
+    "triplet_gate": {
+      "threshold": 0.2600151300430298,
+      "same_rejected": 74,
+      "mixed_accepted": 2222,
+      "same_reject_rate": 0.02803030303030303,
+      "mixed_accept_rate": 0.010687830687830687
+    }
+  }
+}

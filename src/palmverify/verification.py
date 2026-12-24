@@ -15,10 +15,12 @@ from PIL import Image, ImageDraw
 
 from palmverify.storage import EnrollmentProjection, TemplateStore
 from palmverify.vision.deep_matcher import cosine_similarity
+from palmverify.vision.dfg_detector import DFG_CROP_VERSION
 from palmverify.vision.encoders import load_encoder
 from palmverify.vision.roi import PalmCropper, decode_image, default_cropper_model
 
 PERSON_SAMPLE_COUNT = 3
+DEMO_IDENTIFY_THRESHOLD = 0.43
 
 
 class TemplateExists(ValueError):
@@ -53,7 +55,25 @@ class PalmVerifier:
         if not math.isfinite(self.threshold):
             self.cropper.close()
             raise ValueError("The capture report must contain a finite threshold.")
-        self.identify_threshold = self.threshold if identify_threshold is None else identify_threshold
+        # A three-photo consistency check and a gallery search have different
+        # operating points. Keep the original pair threshold for offline use.
+        self.enrollment_threshold = self.threshold
+        enrollment_report = calibration.with_suffix(".enrollment.json")
+        if enrollment_report.is_file():
+            enrollment = json.loads(enrollment_report.read_text(encoding="utf-8"))
+            keys = ("checkpoint_sha256", "landmarker_sha256", "crop_version", "manifest_sha256")
+            if any(enrollment[key] != settings[key] for key in keys):
+                self.cropper.close()
+                raise ValueError("Enrollment report does not match the capture calibration.")
+            self.enrollment_threshold = float(enrollment["validation"]["triplet_gate"]["threshold"])
+            if not -1 <= self.enrollment_threshold <= 1:
+                self.cropper.close()
+                raise ValueError("Invalid enrollment threshold.")
+        if identify_threshold is None:
+            identify_threshold = (DEMO_IDENTIFY_THRESHOLD
+                                  if self.encoder.name == "mobilefacenet" and self.cropper.crop_version == DFG_CROP_VERSION
+                                  else self.threshold)
+        self.identify_threshold = identify_threshold
         if not -1 <= self.identify_threshold <= 1:
             self.cropper.close()
             raise ValueError("The identification threshold must be between -1 and 1.")
@@ -74,6 +94,8 @@ class PalmVerifier:
             roi, points, corners = self.cropper.crop_details(original)
             cropped = perf_counter()
             feature = self.encoder.embed(self.encoder.from_image(roi).unsqueeze(0))[0]
+            if not np.isfinite(feature).all() or np.linalg.norm(feature) < 1e-8:
+                raise CaptureError("掌纹特征无效，请重新拍摄。")
             embedded = perf_counter()
         preview = original.copy()
         preview.thumbnail((768, 768), Image.Resampling.BILINEAR)
@@ -96,6 +118,10 @@ class PalmVerifier:
             "embedding_ms": round((embedded - cropped) * 1000, 1),
         }
 
+    def check_sample(self, feature: np.ndarray, previous: list[np.ndarray]) -> None:
+        if any(float(cosine_similarity(sample, feature)) < self.enrollment_threshold for sample in previous):
+            raise SampleRejected(len(previous), "这张与前面的掌纹差异较大，请用同一只手重拍。")
+
     def save_person_features(
         self, person_id: str | None, name: str, avatar: bytes | None,
         side: str, features: list[np.ndarray], replace: bool = False,
@@ -104,8 +130,7 @@ class PalmVerifier:
         if len(features) != PERSON_SAMPLE_COUNT:
             raise ValueError("Exactly three enrollment samples are required.")
         for index, feature in enumerate(features):
-            if any(float(cosine_similarity(sample, feature)) < self.threshold for sample in features[:index]):
-                raise SampleRejected(index, "这张与前面的掌纹差异较大，请用同一只手重采。")
+            self.check_sample(feature, features[:index])
         template = np.mean(features, axis=0)
         template /= max(float(np.linalg.norm(template)), 1e-8)
         account = person_id or uuid4().hex
@@ -127,6 +152,8 @@ class PalmVerifier:
         if not candidates:
             return {"status": "empty", "threshold": self.identify_threshold, "top_k": []}
         scores = cosine_similarity(np.stack([candidate[4] for candidate in candidates]), query)
+        if not np.isfinite(scores).all():
+            raise CaptureError("相似度计算异常，请检查掌纹模板。")
         ranked = []
         seen = set()
         for index in np.argsort(scores)[::-1]:

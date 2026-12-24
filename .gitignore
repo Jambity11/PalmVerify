@@ -18,7 +18,9 @@ Thumbs.db
 /artifacts/mobilefacenet/*
 !/artifacts/mobilefacenet/best.pt
 !/artifacts/mobilefacenet/capture_report.json
+!/artifacts/mobilefacenet/capture_report.enrollment.json
 !/artifacts/mobilefacenet/roi_report.json
 !/artifacts/mobilefacenet/extended_benchmark.json
 !/artifacts/mobilefacenet/train.log
 /demo.json
+/web/workbench/node_modules/
