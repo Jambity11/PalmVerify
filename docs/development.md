@@ -1,5 +1,16 @@
 # 开发指南
 
+## 电脑工作台前端
+
+`web/workbench/` 使用 React、TypeScript、Tailwind CSS 和 Radix Dialog。FastAPI 从 `web/workbench-build/` 提供已构建的工作台，日常运行使用项目导读中的启动命令。修改前端需要 Node.js，以下命令在仓库根目录执行。
+
+```powershell
+npm ci --prefix web/workbench
+npm run build --prefix web/workbench
+```
+
+开发时，可在 API 已监听 `127.0.0.1:8000` 的情况下运行 `npm run dev --prefix web/workbench`，打开 Vite 打印的本机地址。Vite 代理复用现有 API、WebSocket 和手机采集页。同步提交变更后的构建目录，以便组员拉取后直接运行。
+
 先读[项目导读](../README.md)和[系统架构](architecture.md)。运行应用看[双端使用与配对](phone-console.md)，训练与成绩口径看[数据与评估](data-and-evaluation.md)。
 
 ## 环境维护
@@ -49,6 +60,7 @@
 | `experiments.train` | 从官方 ROI 训练 MobileFaceNet + ArcFace |
 | `experiments.evaluate` | 官方 ROI 的配对评估；省略深度权重时使用 LBP |
 | `experiments.evaluate_capture` | 原图自动裁剪、同批官方 ROI 对照及阈值标定 |
+| `experiments.evaluate_enrollment` | [三张录入一致性标定](data-and-evaluation.md#三张照片的录入检查)，比较同手和混手照片组合 |
 | `experiments.compare_demo_matching` | 固定演示图库，对比三样本平均融合和逐张最高分 |
 | `experiments.run_pipeline` | 串联特征训练、ROI 评估及可选原图标定；定位器需预先准备 |
 | `experiments.download_landmarker` | 下载手机追踪 / MediaPipe 定位模型 |
@@ -57,7 +69,7 @@
 
 ## 分支与产物约定
 
-- `main` 保留组员已共享的基准版本；当前整理和应用联调使用 `codex/app-integration`。后续任务按主题开分支，完成必要检查后合并。
+- `main` 保留组员已共享的基准版本。应用开发按主题开分支，例如 `codex/workbench-and-mobile`。开发中可用 Draft PR 共享进度，完成必要检查后合并。
 - 新模型实验写入 `artifacts/runs/<实验名>/`，通过 `--run-dir`、`--output` 和 `--report` 指定，保留当前正式模型与报告。
 - 本机域名、隧道和数据库路径写在被忽略的 `demo.json`；共享字段及默认模型配置写在 `demo.example.json`。
 - `MPDv2/`、本地数据库、缓存和上传包按本机文件管理。Git 分支共享工作目录中的这些本地资料。

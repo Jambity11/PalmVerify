@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/frame">
+    <com.journeyapps.barcodescanner.DecoratedBarcodeView
+        android:id="@+id/zxing_barcode_scanner"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        app:zxing_framing_rect_width="242dp" app:zxing_framing_rect_height="242dp"
+        app:zxing_possible_result_points="#63E9B8" app:zxing_viewfinder_laser="#7DD6FF"
+        app:zxing_viewfinder_mask="#C0102C55" />
+    <Button android:id="@+id/close_scanner"
+        android:layout_width="wrap_content" android:layout_height="48dp"
+        android:layout_gravity="top|start" android:layout_marginStart="16dp"
+        android:backgroundTint="@color/frame" android:text="返回" android:textColor="#FFFFFF" />
+</FrameLayout>

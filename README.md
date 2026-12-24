@@ -6,7 +6,7 @@
 
 ## 当前进度
 
-- 电脑控制台、手机采集页、二维码配对、双端同步、三张照片录入和人员管理已实现。
+- 电脑工作台与手机扫码页均支持人员管理和三张照片录入。配对后可直接在手机右上角点「人员」→「新增人员」，详见[手机管理人员](docs/phone-console.md#手机管理人员)。
 - DFG 定位模型、MobileFaceNet 特征模型及配套报告已入库，普通 Git 克隆会一并取得。
 - 队友报告：官方 ROI 配对准确率 **98.81%**；440 张华为原图的自动裁剪流程配对准确率 **97.66%**。测试条件及陌生人识别结果见[实验报告](docs/experiment-report.md)。
 - 当前待办：用新模型完成手机实际录入、本人识别与陌生人识别联调，再调整拍摄提示和识别阈值。
@@ -48,13 +48,13 @@ uv 直接执行下表命令。Miniconda 每次新开终端先执行 `conda activ
 | 本机查看控制台或用电脑摄像头 | `uv run palmverify --no-tunnel` | `palmverify --no-tunnel` |
 | 手机扫码，启动已配置的隧道 | `uv run palmverify` | `palmverify` |
 
-启动后电脑自动打开 [本机控制台](http://127.0.0.1:8000)。使用电脑摄像头时，点击右侧「电脑摄像头采集」即可在新标签页拍摄。
+启动后电脑自动打开[本机控制台](http://127.0.0.1:8000)。在顶部「设备连接」中可打开电脑摄像头采集页。工作台同页显示识别、最近记录、特征分布和人员库。
 
 **手机扫码前的准备**
 
 1. 首次使用，复制 `demo.example.json` 为 `demo.json`。已有本地配置时编辑现有文件。
 2. 按[双端使用与配对](docs/phone-console.md#域名与隧道配置教程)准备 Cloudflare Named Tunnel，将 `cloudflared.exe` 放到 `artifacts/tools/`，填写自己的 `public_url` 和 `tunnel_name`。
-3. 核对本地配置的 `checkpoint`、`detector`、`calibration` 与示例一致，按表中「手机扫码」一行启动。手机用独立 Chrome 或 Safari 打开右侧二维码，后端重启后重新扫码。
+3. 核对本地配置的 `checkpoint`、`detector`、`calibration` 与示例一致，按表中「手机扫码」一行启动。手机用独立 Chrome 或 Safari 扫描当前识别区的二维码，也可在顶部「设备连接」中打开二维码。后端重启后重新扫码。
 
 已录入人员及掌纹模板保存在本地 SQLite 中。详细操作见[录入与识别](docs/phone-console.md#录入与识别)。
 

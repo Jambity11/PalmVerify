@@ -43,7 +43,7 @@ def main():
     command = [sys.executable, "-s", "-u", "-m", "palmverify.api", "--port", str(port),
                "--database", config.get("database", "artifacts/demo.sqlite3"),
                "--device", config.get("device", "cpu")]
-    if origin:
+    if origin and not args.quick:
         command += ["--public-url", origin]
     if config.get("checkpoint"):
         command += ["--checkpoint", config["checkpoint"]]
@@ -114,10 +114,10 @@ def main():
             raise RuntimeError("后端加载超过 120 秒，请检查模型文件和运行环境。")
         cloudflared = Path(config.get("cloudflared", "artifacts/tools/cloudflared.exe"))
         if not origin and not args.quick:
-            update("manual", "请在右侧连接卡填写 HTTPS 入口；长期使用可复制 demo.example.json 为 demo.json 并配置域名与隧道名。")
-            print("尚未配置手机入口。请参考 demo.example.json 创建本地 demo.json，或在控制台右侧设置本次入口。", flush=True)
+            update("manual", "请在「设备连接」填写 HTTPS 入口，或在 demo.json 中配置域名与隧道名。")
+            print("尚未配置手机入口。请参考 demo.example.json 创建本地 demo.json，或在「设备连接」设置本次入口。", flush=True)
         elif args.no_tunnel or not cloudflared.is_file():
-            update("manual", "使用手动通道。请启动已有隧道，并在右侧连接卡填写 HTTPS 入口。")
+            update("manual", "请确认手动通道已运行，并在「设备连接」核对 HTTPS 入口。")
             print("已保留手动连接入口。", flush=True)
         else:
             tunnel_command = [str(cloudflared.resolve()), "tunnel"]
@@ -129,7 +129,8 @@ def main():
             tunnel = subprocess.Popen(tunnel_command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       text=True, encoding="utf-8", errors="replace")
             threading.Thread(target=read_tunnel, args=(tunnel,), daemon=True).start()
-        print(f"电脑控制台：{base}\n手机入口：{origin + '/scan' if origin else '请在右侧连接卡配置'}\n按 Ctrl+C 一起关闭服务和本次启动的通道。", flush=True)
+        entry = origin + "/scan" if origin and not args.quick else "请查看「设备连接」"
+        print(f"电脑控制台：{base}\n手机入口：{entry}\n按 Ctrl+C 一起关闭服务和本次启动的通道。", flush=True)
         if not args.no_browser:
             webbrowser.open(base)
         while backend.poll() is None:

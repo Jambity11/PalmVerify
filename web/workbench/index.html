@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#e9edf4" />
+    <script>
+      try {
+        if (localStorage.getItem('palmverify-appearance') === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#101622'
+        }
+      } catch {}
+    </script>
+    <title>PalmVerify 掌纹工作台</title>
+    <link rel="icon" href="/assets/brand/palm-48.png" type="image/png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/assets/brand/palm-192.png" />
+    <script type="module" src="/src/main.tsx"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

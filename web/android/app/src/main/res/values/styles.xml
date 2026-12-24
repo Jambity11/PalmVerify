@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#F1F6FF</color>
+    <color name="ink">#102747</color>
+    <color name="muted">#4C6585</color>
+    <color name="action">#1D56C4</color>
+    <color name="line">#C9DAF3</color>
+    <color name="frame">#102C55</color>
+    <string name="app_name">PalmVerify</string>
+    <style name="PalmVerifyTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/action</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="PalmVerifyCameraTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/frame</item>
+        <item name="android:colorAccent">#72C7FF</item>
+    </style>
+</resources>

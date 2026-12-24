@@ -1,6 +1,7 @@
 """Single-process desktop/phone pairing and capture sessions."""
 
 import asyncio
+from collections import deque
 from datetime import datetime, timezone
 from io import BytesIO
 from secrets import compare_digest, token_urlsafe
@@ -15,8 +16,8 @@ from starlette.concurrency import run_in_threadpool
 
 from palmverify.projection import PalmProjection
 from palmverify.verification import SampleRejected, TemplateExists
-from palmverify.vision.deep_matcher import cosine_similarity
 from palmverify.vision.roi import CaptureError
+
 
 def public_origin(value: str) -> str:
     parsed = urlsplit(value.strip())
@@ -34,11 +35,23 @@ def local_console(request: Request) -> bool:
     )
 
 
+def phone_result(result: dict | None) -> dict | None:
+    if result is None:
+        return None
+    return {key: result[key] for key in (
+        "capture_id", "timestamp", "status", "message", "count", "id", "name",
+        "has_avatar", "side", "score",
+    ) if key in result}
+
+
 class Studio:
     def __init__(self, public_url: str | None = None):
         self.public_url = public_origin(public_url) if public_url else None
+        self.managed_url = self.public_url
         self.controller_token = token_urlsafe(32)
         self.phone_token = token_urlsafe(32)
+        self.manager_key = ""
+        self.people_revision = 0
         self.peers: dict[WebSocket, tuple[str, str, asyncio.Lock]] = {}
         self.lock = asyncio.Lock()
         self.sequence = 0
@@ -47,6 +60,7 @@ class Studio:
         self.avatar = None
         self.busy = None
         self.latest = None
+        self.recognition_history: deque[dict] = deque(maxlen=7)
         self.projection: PalmProjection | None = None
         self.projected_capture: tuple[str, list[float]] | None = None
         self.notice = "等待手机扫码连接。"
@@ -54,6 +68,8 @@ class Studio:
         self.verifier = None
 
     def role(self, token: str) -> str | None:
+        if not token.isascii():
+            return None
         if token and compare_digest(token, self.controller_token):
             return "controller"
         if token and compare_digest(token, self.phone_token):
@@ -70,16 +86,45 @@ class Studio:
     def phone_id(self) -> str | None:
         return next((client for role, client, _ in self.peers.values() if role == "phone"), None)
 
-    def state(self) -> dict:
-        return {
-            "sequence": self.sequence, "task": self.task, "busy": self.busy is not None,
+    def require_manager(self, request: Request, *, change: bool = False) -> str:
+        role = self.require(request)
+        if role == "controller":
+            return role
+        # Only the live scanner receives this extra key, never a QR link or HTTP snapshot.
+        key = request.headers.get("x-scanner-key", "")
+        if not key or not key.isascii() or not compare_digest(key, self.manager_key) or self.phone_id() is None:
+            raise HTTPException(403, "请在当前已连接的采集页管理人员。")
+        if change:
+            if self.busy or request.headers.get("x-task-id") != self.task["id"]:
+                raise HTTPException(409, "采集进度已更新，请核对当前任务后重试。")
+            if self.task["mode"] == "enroll" and request.url.path != "/api/studio/identify-mode":
+                raise HTTPException(409, "请先完成或取消本次录入。")
+        return role
+
+    def state(self, *, controller: bool = False) -> dict:
+        snapshot = {
+            "sequence": self.sequence, "busy": self.busy is not None,
             "phone_connected": self.phone_id() is not None,
+            "samples": [{"id": s["id"], "debug": {"roi": s["debug"]["roi"]}} for s in self.samples],
+        }
+        if not controller:
+            return {
+                **snapshot,
+                "people_revision": self.people_revision,
+                "task": {k: self.task[k] for k in ("id", "mode", "name", "side") if k in self.task},
+                "latest": phone_result(self.latest),
+            }
+        return {
+            **snapshot, "task": self.task,
             "phone_url": f"{self.public_url}/scan#pair={self.phone_token}" if self.public_url else None,
             "local_scanner_url": f"/scan#pair={self.phone_token}",
-            "public_url": self.public_url, "tunnel": self.tunnel, "notice": self.notice,
-            "samples": [{"id": sample["id"], "debug": sample["debug"]} for sample in self.samples],
+            "public_url": self.public_url, "notice": self.notice,
+            "tunnel": self.tunnel if self.public_url == self.managed_url else {
+                "status": "manual", "message": "已切换为手动入口，请确认对应通道已运行。",
+            },
             "latest": self.latest, "people": self.verifier.store.people(self.verifier.version),
             "threshold": self.verifier.identify_threshold, "model": self.verifier.encoder.name,
+            "history": list(self.recognition_history),
         }
 
     async def send(self, socket: WebSocket, data: dict):
@@ -88,19 +133,25 @@ class Studio:
             return
         try:
             async with peer[2]:
+                if socket not in self.peers:
+                    return
                 await asyncio.wait_for(socket.send_json(data), timeout=3)
         except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect):
             self.peers.pop(socket, None)
 
     async def publish(self):
         self.sequence += 1
-        packet = {"type": "state", "state": self.state()}
-        await asyncio.gather(*(self.send(socket, packet) for socket in list(self.peers)))
+        packet = {"type": "state", "state": self.state(), "scanner_key": self.manager_key}
+        controller_packet = {"type": "state", "state": self.state(controller=True)}
+        await asyncio.gather(*(self.send(socket, controller_packet if role == "controller" else packet)
+                               for socket, (role, _, _) in list(self.peers.items())))
 
     def identify_mode(self):
         self.task = {"id": uuid4().hex, "mode": "identify"}
+        self.samples = []
         self.avatar = None
         self.latest = None
+        self.projected_capture = None
 
 
 def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar) -> Studio:
@@ -112,15 +163,20 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         path = request.url.path
         if path == "/api/people" or path.startswith("/api/people/") or path == "/api/identify":
             try:
-                if not local_console(request):
+                if request.headers.get("authorization") or not local_console(request):
                     role = studio.require(request)
-                    if request.method != "GET" and path != "/api/identify" and role != "controller":
-                        raise HTTPException(403, "请在电脑控制台管理人员档案。")
+                    if role == "phone":
+                        person_id = (studio.latest or {}).get("id")
+                        result_avatar = person_id and request.method == "GET" and path == f"/api/people/{person_id}/avatar"
+                        if path == "/api/identify":
+                            raise HTTPException(403, "请从手机采集页提交照片。")
+                        if not result_avatar:
+                            studio.require_manager(request)
             except HTTPException as exc:
                 from fastapi.responses import JSONResponse
                 return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
         response = await call_next(request)
-        if path.startswith("/api/studio/") or path in {"/", "/scan", "/app.webmanifest"}:
+        if path.startswith("/api/") or path in {"/", "/scan", "/app.webmanifest"}:
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"
         elif path.startswith("/assets/") and path.endswith((".js", ".mjs", ".css")):
@@ -131,12 +187,12 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     async def bootstrap(request: Request):
         if not local_console(request):
             raise HTTPException(403, "请在电脑本机打开 http://127.0.0.1:8000 控制台，再用手机扫码。")
-        return {"controller_token": studio.controller_token, "state": studio.state()}
+        return {"controller_token": studio.controller_token, "state": studio.state(controller=True)}
 
     @app.get("/api/studio/state")
     async def state(request: Request):
-        studio.require(request)
-        return studio.state()
+        role = studio.require(request)
+        return studio.state(controller=role == "controller")
 
     @app.get("/api/studio/feature-map")
     def feature_map(request: Request):
@@ -173,30 +229,34 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     @app.websocket("/ws")
     async def channel(socket: WebSocket, client_id: str = ""):
         token = next((s.removeprefix("token.") for s in socket.scope.get("subprotocols", []) if s.startswith("token.")), "")
-        role = studio.role(token)
         origin = socket.headers.get("origin")
         if origin and urlsplit(origin).netloc != socket.headers.get("host"):
             await socket.close(code=4401)
             return
+        await socket.accept(subprotocol="palmverify" if "palmverify" in socket.scope.get("subprotocols", []) else None)
+        # Check and claim the single scanner slot without yielding between them.
+        role = studio.role(token)
         if role is None or not client_id or len(client_id) > 80:
-            await socket.accept(subprotocol="palmverify" if "palmverify" in socket.scope.get("subprotocols", []) else None)
             await socket.close(code=4401)
             return
+        replaced = []
         if role == "phone" and studio.phone_id() is not None:
             if studio.phone_id() != client_id:
-                await socket.accept(subprotocol="palmverify")
                 await socket.close(code=4409, reason="已有手机连接，请在电脑端断开后重新扫码。")
                 return
             for previous, (previous_role, _, _) in list(studio.peers.items()):
                 if previous_role == "phone":
                     studio.peers.pop(previous, None)
-                    try:
-                        await previous.close(code=4409)
-                    except RuntimeError:
-                        pass
-        await socket.accept(subprotocol="palmverify")
+                    replaced.append(previous)
+        if role == "phone":
+            studio.manager_key = token_urlsafe(32)
         studio.peers[socket] = (role, client_id, asyncio.Lock())
         try:
+            for previous in replaced:
+                try:
+                    await previous.close(code=4409)
+                except (RuntimeError, OSError, WebSocketDisconnect):
+                    pass
             await studio.publish()
             while True:
                 message = await socket.receive_text()
@@ -220,7 +280,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         await studio.publish()
-        return studio.state()
+        return studio.state(controller=True)
 
     @app.post("/api/studio/tunnel")
     async def tunnel_status(request: Request):
@@ -230,7 +290,10 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             raise HTTPException(422, "通道状态无效。")
         if body.get("public_url"):
             try:
-                studio.public_url = public_origin(body["public_url"])
+                managed_url = public_origin(body["public_url"])
+                if studio.public_url == studio.managed_url:
+                    studio.public_url = managed_url
+                studio.managed_url = managed_url
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
         studio.tunnel = {"status": body["status"], "message": str(body.get("message", ""))[:300]}
@@ -240,17 +303,19 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     @app.post("/api/studio/unpair")
     async def unpair(request: Request):
         studio.require(request, "controller")
-        studio.phone_token = token_urlsafe(32)
-        for socket, (role, _, _) in list(studio.peers.items()):
-            if role == "phone":
+        async with studio.lock:
+            studio.phone_token = token_urlsafe(32)
+            studio.manager_key = ""
+            old_phones = [socket for socket, (role, _, _) in studio.peers.items() if role == "phone"]
+            for socket in old_phones:
                 studio.peers.pop(socket, None)
-                try:
-                    await socket.close(code=4401, reason="请重新扫码配对。")
-                except RuntimeError:
-                    pass
-        studio.identify_mode()
-        studio.samples = []
-        studio.notice = "已断开手机，请扫描新二维码。"
+            studio.identify_mode()
+            studio.notice = "已断开手机，请扫描新二维码。"
+        for socket in old_phones:
+            try:
+                await socket.close(code=4401, reason="请重新扫码配对。")
+            except (RuntimeError, OSError, WebSocketDisconnect):
+                pass
         await studio.publish()
         return {"ok": True}
 
@@ -263,8 +328,8 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         replace: Annotated[bool, Form()] = False,
         avatar: Annotated[UploadFile | None, File()] = None,
     ):
-        studio.require(request, "controller")
         async with studio.lock:
+            role = studio.require_manager(request, change=True)
             name = name.strip()
             if person_id:
                 person = next((p for p in studio.verifier.store.people(studio.verifier.version) if p["id"] == person_id), None)
@@ -283,29 +348,36 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                            "person_id": person_id, "side": side, "replace": replace}
             studio.samples = []
             studio.latest = None
-            studio.notice = "采集任务已下发，请在手机上逐张拍摄。"
+            studio.projected_capture = None
+            studio.notice = "采集任务已下发，请在手机上稳住手掌，等待自动拍摄。"
             await studio.publish()
-        return studio.state()
+        return studio.state(controller=role == "controller")
 
     @app.post("/api/studio/identify-mode")
     async def identify_mode(request: Request):
-        studio.require(request, "controller")
         async with studio.lock:
+            role = studio.require_manager(request, change=True)
             studio.identify_mode()
-            studio.samples = []
             studio.notice = "已切换到刷掌识别。"
             await studio.publish()
-        return studio.state()
+        return studio.state(controller=role == "controller")
 
     @app.delete("/api/studio/samples/{sample_id}")
-    async def delete_sample(sample_id: str, request: Request):
-        studio.require(request)
+    async def delete_sample(sample_id: str, request: Request, client_id: str = ""):
         async with studio.lock:
+            role = studio.require(request)
+            if role == "phone" and studio.phone_id() != client_id:
+                raise HTTPException(409, "手机连接已变化，请重新连接后重拍。")
             if studio.task["mode"] != "enroll" or studio.busy:
                 raise HTTPException(409, "请在采集任务空闲时重拍照片。")
+            if not any(s["id"] == sample_id for s in studio.samples):
+                raise HTTPException(409, "样本已更新，请查看当前采集进度。")
             studio.samples = [sample for sample in studio.samples if sample["id"] != sample_id]
+            studio.latest = None
+            studio.notice = f"已保留 {len(studio.samples)} / 3 张，请补拍。"
             await studio.publish()
-        return {"ok": True}
+        studio.require(request)
+        return {"ok": True, "state": studio.state(controller=role == "controller")}
 
     @app.post("/api/studio/capture")
     async def capture(
@@ -316,6 +388,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         image = read_photo(photo, 4 * 1024 * 1024)
         capture_id = uuid4().hex
         async with studio.lock:
+            studio.require(request, "phone")
             if studio.phone_id() != client_id:
                 raise HTTPException(409, "手机连接已变化，请重新连接后拍摄。")
             if task_id != studio.task["id"]:
@@ -325,17 +398,15 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             studio.busy = capture_id
             task = studio.task.copy()
             studio.notice = "正在处理手机拍摄的照片…"
-            await studio.publish()
-        start = perf_counter()
         try:
+            await studio.publish()
+            start = perf_counter()
             feature, debug = await run_in_threadpool(studio.verifier.inspect, image)
             async with studio.lock:
                 if task_id != studio.task["id"]:
                     raise HTTPException(409, "任务已切换，这张照片已结束处理，请重新拍摄。")
                 if task["mode"] == "enroll":
-                    if any(float(cosine_similarity(s["feature"], feature)) < studio.verifier.threshold
-                           for s in studio.samples):
-                        raise CaptureError("这张与前面的掌纹差异较大，请用同一只手重拍。")
+                    studio.verifier.check_sample(feature, [s["feature"] for s in studio.samples])
                     sample = {"id": capture_id, "feature": feature, "debug": debug}
                     studio.samples.append(sample)
                     result = {"status": "sample", "name": task["name"], "side": task["side"],
@@ -353,6 +424,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                             raise
                         result.update(status="enrolled", id=person_id,
                                       has_avatar=studio.verifier.store.avatar(person_id) is not None)
+                        studio.people_revision += 1
                         studio.identify_mode()
                         studio.notice = f"{task['name']}录入完成，已回到刷掌识别。"
                     else:
@@ -369,7 +441,10 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                     timestamp=datetime.now(timezone.utc).isoformat(),
                 )
                 studio.latest = result
-                return result
+                if task["mode"] == "identify" and result["status"] in {"matched", "unknown"}:
+                    studio.recognition_history.appendleft({key: result[key] for key in (
+                        "capture_id", "timestamp", "status", "name", "side", "score",
+                    ) if key in result})
         except (CaptureError, SampleRejected, TemplateExists) as exc:
             if task_id == studio.task["id"]:
                 studio.notice = str(exc)
@@ -382,31 +457,36 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         finally:
             studio.busy = None
             await studio.publish()
+        # HTTP and WebSocket can arrive in either order. Both carry a revision.
+        studio.require(request, "phone")
+        return {**phone_result(result), "state": studio.state()}
 
     @app.delete("/api/people/{person_id}")
     async def delete_person(person_id: str, request: Request):
-        studio.require(request, "controller")
         async with studio.lock:
+            studio.require_manager(request, change=True)
             if not studio.verifier.store.delete_person(person_id):
                 raise HTTPException(404, "人物档案已删除。")
+            studio.people_revision += 1
             if studio.task.get("person_id") == person_id:
                 studio.identify_mode()
-                studio.samples = []
-            if studio.latest and studio.latest.get("id") == person_id:
+            if studio.latest and (studio.latest.get("id") == person_id or
+                                  any(item["id"] == person_id for item in studio.latest.get("top_k", []))):
                 studio.latest = None
             await studio.publish()
         return {"ok": True}
 
     @app.delete("/api/people/{person_id}/hands/{side}")
     async def delete_hand(person_id: str, side: Literal["left", "right"], request: Request):
-        studio.require(request, "controller")
         async with studio.lock:
+            studio.require_manager(request, change=True)
             if not studio.verifier.store.delete_hand(person_id, side):
                 raise HTTPException(404, "该手的模板已删除。")
+            studio.people_revision += 1
             if studio.task.get("person_id") == person_id and studio.task.get("side") == side:
                 studio.identify_mode()
-                studio.samples = []
-            if studio.latest and studio.latest.get("id") == person_id and studio.latest.get("side") == side:
+            if studio.latest and any(item.get("id") == person_id and item.get("side") == side
+                                     for item in [studio.latest, *studio.latest.get("top_k", [])]):
                 studio.latest = None
             await studio.publish()
         return {"ok": True}
