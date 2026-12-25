@@ -9,7 +9,7 @@
 | 修改手机端、服务端或模板存储 | [系统架构](docs/architecture.md)的登记和验证流程，再看[双端使用与配对](docs/phone-console.md)的会话与接口入口。 |
 | 整理文档 | [文档导航](docs/README.md)，找到负责该主题的页面。 |
 | 管理权重、报告、缓存或数据库 | [模型与产物说明](artifacts/README.md)，核对文件用途和配置引用。 |
-| 设计或审查网页界面 | [项目级界面技能](.agents/skills/README.md)，按布局、文案、配色等任务选择技能；综合审查显式调用 `better-interface`。 |
+| 设计或审查网页界面 | [双端使用与配对](docs/phone-console.md)了解交互流程，再看[开发指南](docs/development.md)中的前端入口。 |
 
 ## 当前基准
 

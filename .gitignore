@@ -3,6 +3,7 @@ __pycache__/
 *.egg-info/
 /.venv/
 /.conda-env/
+/.agents/
 /.DS_Store
 .DS_Store
 Thumbs.db
