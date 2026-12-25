@@ -13,7 +13,7 @@
 | 看模型训练效果 | [实验报告](experiment-report.md) → [数据与评估](data-and-evaluation.md) |
 | 训练或改进模型 | [数据与评估](data-and-evaluation.md) → [两阶段模型训练](training.md) → [云端运行](deployment.md) |
 | 修改手机、API 或存储 | [系统架构](architecture.md) → [开发指南](development.md) → [双端使用与配对](phone-console.md#模块与接口) |
-| 改进工作台或手机界面 | [系统架构](architecture.md) → [项目级界面技能](../.agents/skills/README.md) |
+| 改进工作台或手机界面 | [双端使用与配对](phone-console.md) → [开发指南](development.md) |
 | Agent 接手任务 | [仓库协作指南](../AGENTS.md) → 对应主题文档 |
 
 ## 文档各管什么
@@ -27,6 +27,5 @@
 - [实验报告](experiment-report.md)：队友已完成实验的设计与结果；新实验另存报告并注明配置。
 - [模型与产物说明](../artifacts/README.md)：正式权重、历史对照、缓存、数据库和清理建议。
 - [课程参考源码](../reference/README.md)：Python 推理脚本与 MATLAB 数据生成工具的用途。
-- [项目级界面技能](../.agents/skills/README.md)：从 MobileGS Studio 引入的七个通用界面技能、适用任务和来源许可。
 
 修改时优先更新负责该主题的文档，并从相关页面链接过去。当前进度和默认启动入口统一写在项目导读，详细成绩以对应实验报告为准。
