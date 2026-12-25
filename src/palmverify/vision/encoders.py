@@ -12,7 +12,7 @@ import torch
 from torch import nn
 
 from palmverify.vision.deep_matcher import (
-    embed_batch, image_tensor, load_model, resolve_device, roi_tensor,
+    checkpoint_metadata, embed_batch, encoder_name, image_tensor, load_model, resolve_device, roi_tensor,
 )
 
 
@@ -47,9 +47,16 @@ def load_encoder(
         raise ValueError("Choose one MobileFaceNet checkpoint or one DINOv2 directory.")
     if dinov2 is None:
         model, device, data = load_model(checkpoint, device_name)
+        arch, preprocess = checkpoint_metadata(data)
         return PalmEncoder(
-            "mobilefacenet", sha256(checkpoint.read_bytes()).hexdigest(), model, device,
-            image_tensor, roi_tensor, data.get("epoch"), data.get("manifest_sha256"),
+            encoder_name(arch, preprocess),
+            sha256(checkpoint.read_bytes()).hexdigest(),
+            model,
+            device,
+            lambda image: image_tensor(image, arch=arch, preprocess=preprocess),
+            lambda path: roi_tensor(path, arch=arch, preprocess=preprocess),
+            data.get("epoch"),
+            data.get("manifest_sha256"),
         )
 
     from transformers import Dinov2Model

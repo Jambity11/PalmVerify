@@ -1,6 +1,6 @@
 # PalmVerify 模型训练与端到端实验报告
 
-本报告记录 PalmVerify 从基线（LBP / 预训练 DINOv2-Small + MediaPipe 裁剪）升级至完整自训两阶段方案（**双指缝关键点检测器 `dfg-detector-v1` + `MobileFaceNet + ArcFace` 匹配网络**）的设计改动、实验数据与复现命令。
+本报告记录 PalmVerify 从基线（LBP / 预训练 DINOv2-Small + MediaPipe 裁剪）升级至自训两阶段方案（**`dfg-detector-v1` + `MobileFaceNet`**），再进一步演进至当前正式方案（**`dfg-detector-v1` + ImageNet 预训练 `MobileNetV2-GDC (14×14)` + 跨光照强增强**）的设计改动、受控消融数据与复现命令。
 
 ---
 
@@ -13,12 +13,14 @@
 | 传统基线（LBP） | 官方 ROI（8,000 正 + 8,000 负） | — | 34.58% | 35.96% | 64.73% |
 | 通用模型零样本（DINOv2-Small） | 官方 ROI（1,522 正 + 1,522 负） | — | 47.63% | 27.60% | 62.39% |
 | 初版端到端（MediaPipe `v2` + DINOv2） | 440 张高清原图（1,522 正 + 1,522 负） | 17.73% | 49.93% | 28.06% | 61.01% |
-| **自训匹配器（MobileFaceNet + ArcFace）** | **官方 ROI（8,000 正 + 8,000 负）** | — | **1.30%** | **1.09%** | **98.81%** |
-| **完整端到端（`dfg-detector-v1` + MobileFaceNet）** | **440 张高清原图（2,200 正 + 2,200 负）** | **0.00%** | **3.91%** | **0.77%** | **97.66%** |
+| 一代自训匹配器（MobileFaceNet，从头训） | 官方 ROI（8,000 正 + 8,000 负） | — | 1.30% | 1.09% | 98.81% |
+| 一代端到端（`dfg-detector-v1` + MobileFaceNet） | 440 张高清原图（22 手，2,200 对） | 0.00% | 3.91% | 0.77% | 97.66% |
+| **当前正式匹配器（`MobileNetV2-GDC` 预训练 + 强增强）** | **官方 ROI（8,000 正 + 8,000 负）** | — | **1.13%** | **0.63%** | **99.13%** |
+| **当前正式端到端（`dfg-detector-v1` + `MobileNetV2-GDC`）** | **全量 1,600 张高清原图（80 手，7,723 对）** | **1.88%** | **2.42%** | **2.42%** | **97.58%** |
 
-- **定位裁剪**：测试集华为原图（440 张）失败率从 **17.73% → 0.00%**，全量双机型测试集（876 张）失败率 **0.11%（1/876）**，非手掌负样本拒识率 **100.0%（120/120）**。
-- **跨机型泛化**：全量 632,000 负对协议下，华为（EER 1.15%）、小米（EER 1.11%）及跨机型互测（华为录→小米认 EER 1.05%、小米录→华为认 EER 1.02%）的 AUC 均达到 **0.9993–0.9995**。
-- **1:N 识别与速度**：20 人（40 只手）3 帧融合建库的闭集 Top-1 识别率为 **100.0%（400/400）**；纯 CPU 端到端单帧处理约 **245 ms**（裁剪约 167 ms + 特征提取约 21 ms）。
+- **开集 1:N 关键跃升（40 位陌生测试者，20 人 40 手建库 + 20 人 40 手陌生人，各 400 次查询）**：在验证集标定的 `0.431` 阈值下，当前正式模型达到 **本人通过率 `98.00%`（392/400）、陌生人误认率 `0.00%`（0/400）**；按验证集严格 1% FAR 阈值 `0.447`，测试集通过率为 **`97.25%`（零误认）**，较一代 `MobileFaceNet` 同口径（`78.50%`）提升 **+18.75 个百分点**。
+- **跨机型泛化（632,000 负对）**：华为 EER **`0.78%`**、小米 **`0.70%`**、华为录→小米认 **`1.01%`**、小米录→华为认 **`0.75%`**，AUC 均达到 **`0.9996–0.9998`**；`TAR@FAR=0.01%` 跨机型最高提升 **+14.35%**（`75.45% → 89.80%`）。
+- **轻量与速度**：纯 PyTorch 实现（3.13M 参数，零新增线上依赖），CPU 单帧特征提取耗时 **`32.4 ms`**（快于同机旧 `MobileFaceNet` 的 `38.0 ms`）。
 
 ---
 
@@ -131,7 +133,62 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 
 ---
 
-## 6. 复现与运行命令
+## 6. 第二轮升级：ImageNet 预训练 `MobileNetV2-GDC (14×14)` 与受控消融
+
+### 6.1 一代模型的开集 1:N 瓶颈诊断
+
+对一代 `MobileFaceNet` 在 40 手验证集开集 1:N（20 人 40 手建库 + 20 人 40 手陌生人，各 400 次查询）做错误解剖，定位出两类结构性瓶颈：
+
+1. **少数“万能吸引子手”拉高陌生人尾部**：在 `0.43` 阈值下全部 22 次陌生人误认中有 17 次（77%）集中撞向仅 2 只手（`012_l`、`068_r`），将陌生人第 99 百分位推高至 `0.591`（最大值 `0.611`），迫使严格 1% FAR 阈值飙升到 `0.596`，本人通过率跌至 `63.0%`。
+2. **跨批次光照偏移与小样本从头训练天花板**：120 人（240 手）从头训练通用网络在仅含均匀亮暗增强时，训练 loss 降至 `0.0013` 后验证 EER 卡在 `1.1%–1.2%`；漏认集中在跨批次光照变化大的少数受试者。
+
+### 6.2 架构与增强改进
+
+1. **纯 PyTorch `MobileNetV2-GDC (14×14)`**（`src/palmverify/vision/deep_matcher.py`）：
+   - 将 `MobileNetV2` 最后一个下采样阶段步长由 `2` 改为 `1`，保持与 `MobileFaceNet` 同等的 **`14×14` 高分辨率空间特征图**（196 个空间格），同时 100% 兼容 PyTorch 官方 ImageNet-1K 预训练权重（`mobilenet_v2-b0353104.pth`），零额外线上依赖；
+   - 用 **`14×14` 全局深度卷积（GDC）+ 无偏置 BNNeck（`BatchNorm1d(512, affine=False)`）** 替代 `AdaptiveAvgPool2d(1)`，完整保留对齐掌纹的 `(x, y)` 空间坐标并防止 ArcFace 常向量坍塌；全网参数量 `3.13M`。
+   - 对照实验中，使用 `AdaptiveAvgPool2d(1)`（GAP）的 21.5M 参数 `ResNet34` 预训练版虽然改善了 1:N 尾部（`DIR@1%FAR = 82.0%`），但因丢失空间位置导致华为 1:1 EER 退化至 `2.79%`、CPU 耗时翻倍至 `79.1 ms`，且随机初始化易发生坍塌，由此证实对齐掌纹必须采用轻量空间保留结构。
+2. **跨批次强数据增强（`--aug-profile strong`）**（`experiments/train.py`）：
+   - 在镜像翻倍与全局光度扰动基础上，新增：**±10° 旋转 + 0.88–1.12× 缩放 + 0.95–1.05 非等比拉伸与 ±0.04 轻度错切**、**65% 概率非均匀侧光阴影梯度（±8%–±42%）**、**70% 概率 R/G/B 独立白平衡色温增益**、**50% 概率 Gamma 曝光曲线扰动**、**30% 概率暗光高斯噪点**，以及 **20% 概率小面积 Random Erasing / 反光斑模拟（2%–8% 面积）**。
+
+### 6.3 受控消融结果（40 位验证受试者，同口径）
+
+全量 5 卷 `PalmSet` 解压完毕（16,000 JPG + 16,000 MAT，覆盖全部 200 人）后，仅在 `train` 划分（120 人）的 9,600 张高清原图上用 `dfg_detector.pt` 批量裁出 9,446 张 DFG 训练 ROI（成功率 `98.4%`）供 Exp 4 微调使用。所有方案仅在验证集筛选：
+
+| 实验方案 | 华为 / 小米 / `h1→m2` / `m1→h2` EER | 40 手官方 ROI `DIR@1%FAR` | 40 手官方 ROI `DIR@2%FAR` | 1,585 张验证原图自动裁剪 EER / `DIR@2%FAR` | 验证集决策 |
+| --- | --- | ---: | ---: | ---: | --- |
+| 基线 `MobileFaceNet`（从头训 + 基础增强） | 1.10% / 1.69% / 1.75% / 1.39% | 63.00% | 71.50% | 3.30% / 69.75% | 一代基线 |
+| Exp 1 `MV2-GDC` 随机初始化 + 强增强 | 2.20% / 3.19% / 2.42% / 2.29% | 82.75% | 87.50% | — | 同构对照（确认强增强压制吸引子） |
+| **Exp 2 `MV2-GDC` ImageNet 预训练 + 强增强** | **1.11% / 1.04% / 1.13% / 0.95%** | **92.00%** | **93.00%** | 2.49% / **90.00%** | **验证集总胜出者** |
+| Exp 3 Exp 2 + `lcn_rgb` 局部光照归一化 | 1.45% / 1.08% / 1.04% / 1.76% | 85.75%（Ep7: 88.0%） | 89.25% | — | 叠加后放大皮肤噪点、抬高陌生人尾部，淘汰 |
+| Exp 4 Exp 2 + 9,446 张 DFG 训练 ROI 微调 | 1.13% / 1.09% / 1.25% / 0.95% | 88.50% | 90.00% | **2.32%** / 85.75% | 自动裁剪 1:1 略降 0.17%，但 1:N 尾部退化，淘汰 |
+
+### 6.4 最终胜出模型（Exp 2）留出测试集终评
+
+归档路径：`artifacts/mobilenetv2_gdc/`（第 38 轮 `best.pt`，配套 `roi_report.json`、`extended_benchmark.json`、`capture_report.json`、`train.log`）。
+
+#### A. 全量跨手配对与跨机型泛化（测试集 40 人，每组 8,000 正对 + 632,000 负对）
+
+| 测试协议 | EER | 准确率 (`1 - EER`) | AUC | `TAR@FAR=1%` | `TAR@FAR=0.1%` | `TAR@FAR=0.01%` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 华为同机型（`h1 → h2`） | **0.78%** | **99.22%** | **0.99973** | 99.38% | 97.35% | 91.46% |
+| 小米同机型（`m1 → m2`） | **0.70%** | **99.30%** | **0.99975** | 99.39% | 97.29% | 89.45% |
+| 跨机型：华为录 → 小米认（`h1 → m2`） | **1.01%** | **98.99%** | **0.99960** | 98.98% | 96.31% | 89.80% |
+| 跨机型：小米录 → 华为认（`m1 → h2`） | **0.75%** | **99.25%** | **0.99972** | 99.44% | 96.76% | 90.79% |
+
+#### B. 40 手开集 1:N 留出测试与全量 1,600 张端到端自动裁剪
+
+- **40 手开集 1:N（阈值均由验证集锁定）**：
+  - 闭集 Rank-1：**`99.50%`（398/400）**；本人最难 5% 分位数 `0.4759`（中位 `0.7069`），400 名陌生人 × 40 手共 16,000 次比对最高分仅 **`0.4285`**；
+  - 验证集 `2% FAR` 阈值 **`0.431`**：测试集本人通过率 **`98.00%`（392/400）**，陌生人误认率 **`0.00%`（0/400）**；
+  - 验证集 `1% FAR` 阈值 **`0.447`**：测试集本人通过率 **`97.25%`（389/400）**，陌生人误认率 **`0.00%`（0/400）**。
+- **全量 1,600 张测试原图端到端评估（80 手，`dfg-detector-v1` + `MobileNetV2-GDC`）**：
+  - 验证集 1,600 张原图裁剪失败 15 张（`0.94%`），测试集 1,600 张原图裁剪失败 30 张（`1.88%`，集中在旧 29 人训练的定位器未见过的后半编号受试者）；
+  - 测试集 7,723 正对 + 7,723 负对：自动裁剪 `FAR = FRR = 2.42%`（配对准确率 **`97.58%`**，验证集 1:1 阈值 `0.2389`），同批官方 ROI 为 `99.30%`。
+
+---
+
+## 7. 复现与运行命令
 
 ```powershell
 conda activate PalmVerify
@@ -142,13 +199,14 @@ python -s -m experiments.prepare_mpd
 # 2. 训练并评估双指缝定位模型 -> artifacts/dfg_detector.pt
 python -s -m experiments.train_detector --device cuda --epochs 45 --batch-size 32
 
-# 3. 训练 MobileFaceNet + ArcFace -> artifacts/mobilefacenet/best.pt
-python -s -m experiments.train --device cuda --epochs 70 --batch-size 64 --learning-rate 0.05
+# 3. 训练当前正式特征模型 MobileNetV2-GDC (14x14) ImageNet 预训练 + 强增强
+python -s -m experiments.train --device cuda --arch mobilenetv2_gdc --pretrained --preprocess none --aug-profile strong --optimizer sgd --learning-rate 0.04 --backbone-lr-scale 0.3 --weight-decay 5e-4 --epochs 40 --warmup-epochs 3 --margin-delay-epochs 1 --margin-warmup-epochs 5 --batch-size 64 --run-dir artifacts/runs/reproduce_mv2gdc
 
-# 4. 评估官方 ROI 与端到端整图全链路
-python -s -m experiments.evaluate --device cuda --checkpoint artifacts/mobilefacenet/best.pt --output artifacts/mobilefacenet/roi_report.json
-python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/mobilefacenet/best.pt --output artifacts/mobilefacenet/capture_report.json
+# 4. 评估官方 ROI、跨机型 + 1:N 基准、以及全量原图端到端流程
+python -s -m experiments.evaluate --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --output artifacts/runs/reproduce_mv2gdc/roi_report.json
+python -s -m experiments.evaluate_benchmark --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --include-test --output artifacts/runs/reproduce_mv2gdc/extended_benchmark.json
+python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --detector artifacts/dfg_detector.pt --output artifacts/runs/reproduce_mv2gdc/capture_report.json
 
-# 5. 启动完整自训模型服务端（自动加载 dfg_detector.pt + mobilefacenet/best.pt）
-python -s -m palmverify.api --identify-threshold 0.43
+# 5. 一键启动当前正式系统（默认加载 dfg_detector.pt + mobilenetv2_gdc/best.pt，演示阈值 0.43）
+python -s -m palmverify.demo --no-tunnel
 ```

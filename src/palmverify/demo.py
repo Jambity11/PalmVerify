@@ -15,6 +15,8 @@ import webbrowser
 
 from palmverify.studio import public_origin
 
+DEFAULT_IDENTIFY_THRESHOLD = 0.43
+
 
 def main():
     for output in (sys.stdout, sys.stderr):
@@ -50,10 +52,12 @@ def main():
     elif config.get("dinov2"):
         command += ["--dinov2", config["dinov2"]]
     else:
-        command += ["--checkpoint", "artifacts/mobilefacenet/best.pt"]
+        command += ["--checkpoint", "artifacts/mobilenetv2_gdc/best.pt"]
     for key in ("calibration", "landmarker", "detector", "identify_threshold"):
         if config.get(key) is not None:
             command += ["--" + key.replace("_", "-"), str(config[key])]
+    if not config.get("dinov2") and config.get("identify_threshold") is None:
+        command += ["--identify-threshold", str(DEFAULT_IDENTIFY_THRESHOLD)]
     opener = build_opener(ProxyHandler({}))
     base = f"http://127.0.0.1:{port}"
     backend = tunnel = None

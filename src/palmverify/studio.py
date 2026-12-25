@@ -99,8 +99,10 @@ class Studio:
 
     def identify_mode(self):
         self.task = {"id": uuid4().hex, "mode": "identify"}
+        self.samples = []
         self.avatar = None
         self.latest = None
+        self.projected_capture = None
 
 
 def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar) -> Studio:
@@ -240,18 +242,21 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     @app.post("/api/studio/unpair")
     async def unpair(request: Request):
         studio.require(request, "controller")
-        studio.phone_token = token_urlsafe(32)
-        for socket, (role, _, _) in list(studio.peers.items()):
-            if role == "phone":
-                studio.peers.pop(socket, None)
-                try:
-                    await socket.close(code=4401, reason="请重新扫码配对。")
-                except RuntimeError:
-                    pass
-        studio.identify_mode()
-        studio.samples = []
-        studio.notice = "已断开手机，请扫描新二维码。"
-        await studio.publish()
+        async with studio.lock:
+            studio.phone_token = token_urlsafe(32)
+            disconnected = []
+            for socket, (role, _, _) in list(studio.peers.items()):
+                if role == "phone":
+                    studio.peers.pop(socket, None)
+                    disconnected.append(socket)
+            studio.identify_mode()
+            studio.notice = "已断开手机，请扫描新二维码。"
+            await studio.publish()
+        for socket in disconnected:
+            try:
+                await asyncio.wait_for(socket.close(code=4401, reason="请重新扫码配对。"), timeout=2)
+            except (RuntimeError, OSError, asyncio.TimeoutError):
+                pass
         return {"ok": True}
 
     @app.post("/api/studio/enrollment")
@@ -271,7 +276,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 if person is None:
                     raise HTTPException(404, "人物档案已删除，请刷新列表。")
                 name = person["name"]
-                if studio.verifier.store.get(person_id, side) is not None and not replace:
+                if studio.verifier.store.get(person_id, side, studio.verifier.version) is not None and not replace:
                     raise HTTPException(409, "这只手已有模板，请选择重录或另一只手。")
             elif not name:
                 raise HTTPException(422, "请填写人物姓名。")
@@ -283,6 +288,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                            "person_id": person_id, "side": side, "replace": replace}
             studio.samples = []
             studio.latest = None
+            studio.projected_capture = None
             studio.notice = "采集任务已下发，请在手机上逐张拍摄。"
             await studio.publish()
         return studio.state()
@@ -371,17 +377,20 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 studio.latest = result
                 return result
         except (CaptureError, SampleRejected, TemplateExists) as exc:
-            if task_id == studio.task["id"]:
-                studio.notice = str(exc)
-                studio.latest = {
-                    "status": "retry", "message": str(exc), "capture_id": capture_id,
-                    "server_ms": round((perf_counter() - start) * 1000, 1),
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                }
+            async with studio.lock:
+                if task_id == studio.task["id"]:
+                    studio.notice = str(exc)
+                    studio.latest = {
+                        "status": "retry", "message": str(exc), "capture_id": capture_id,
+                        "server_ms": round((perf_counter() - start) * 1000, 1),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
             raise HTTPException(422, str(exc)) from exc
         finally:
-            studio.busy = None
-            await studio.publish()
+            async with studio.lock:
+                if studio.busy == capture_id:
+                    studio.busy = None
+                await studio.publish()
 
     @app.delete("/api/people/{person_id}")
     async def delete_person(person_id: str, request: Request):

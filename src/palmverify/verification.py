@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from palmverify.storage import EnrollmentProjection, TemplateStore
 from palmverify.vision.deep_matcher import cosine_similarity
 from palmverify.vision.encoders import load_encoder
-from palmverify.vision.roi import PalmCropper, decode_image, default_cropper_model
+from palmverify.vision.roi import CROP_VERSION, PalmCropper, decode_image, default_cropper_model
 
 PERSON_SAMPLE_COUNT = 3
 
@@ -39,7 +39,12 @@ class PalmVerifier:
     ):
         settings = json.loads(calibration.read_text(encoding="utf-8"))
         self.encoder = load_encoder(checkpoint, dinov2, device)
-        cropper_model = detector or default_cropper_model(landmarker.parent, landmarker)
+        if detector is not None:
+            cropper_model = detector
+        elif settings.get("crop_version") == CROP_VERSION:
+            cropper_model = landmarker
+        else:
+            cropper_model = default_cropper_model(landmarker.parent, landmarker)
         self.cropper = PalmCropper(cropper_model, device=device)
         if not all((
             settings.get("crop_version") == self.cropper.crop_version,
