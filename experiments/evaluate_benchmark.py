@@ -189,6 +189,7 @@ def main() -> None:
     splits_to_run = ["validation", "test"] if args.include_test else ["validation"]
     report: dict = {
         "checkpoint": str(args.checkpoint),
+        "checkpoint_sha256": sha256(args.checkpoint.read_bytes()).hexdigest(),
         "checkpoint_epoch": ckpt.get("epoch"),
         "arch": arch,
         "preprocess": preprocess,

@@ -14,11 +14,11 @@
 | 通用模型零样本（DINOv2-Small） | 官方 ROI（1,522 正 + 1,522 负） | — | 47.63% | 27.60% | 62.39% |
 | 初版端到端（MediaPipe `v2` + DINOv2） | 440 张高清原图（1,522 正 + 1,522 负） | 17.73% | 49.93% | 28.06% | 61.01% |
 | 一代自训匹配器（MobileFaceNet，从头训） | 官方 ROI（8,000 正 + 8,000 负） | — | 1.30% | 1.09% | 98.81% |
-| 一代端到端（`dfg-detector-v1` + MobileFaceNet） | 440 张高清原图（22 手，2,200 对） | 0.00% | 3.91% | 0.77% | 97.66% |
+| 一代端到端（`dfg-detector-v1` + MobileFaceNet） | 440 张高清原图（22 手，正负各 2,200 对） | 0.00% | 3.91% | 0.77% | 97.66% |
 | **当前正式匹配器（`MobileNetV2-GDC` 预训练 + 强增强）** | **官方 ROI（8,000 正 + 8,000 负）** | — | **1.13%** | **0.63%** | **99.13%** |
-| **当前正式端到端（`dfg-detector-v1` + `MobileNetV2-GDC`）** | **全量 1,600 张高清原图（80 手，7,723 对）** | **1.88%** | **2.42%** | **2.42%** | **97.58%** |
+| **当前正式端到端（`dfg-detector-v1` + `MobileNetV2-GDC`）** | **全量 1,600 张高清原图（80 手，正负各 7,723 对）** | **1.88%** | **2.42%** | **2.42%** | **97.58%** |
 
-- **开集 1:N 关键跃升（40 位陌生测试者，20 人 40 手建库 + 20 人 40 手陌生人，各 400 次查询）**：在验证集标定的 `0.431` 阈值下，当前正式模型达到 **本人通过率 `98.00%`（392/400）、陌生人误认率 `0.00%`（0/400）**；按验证集严格 1% FAR 阈值 `0.447`，测试集通过率为 **`97.25%`（零误认）**，较一代 `MobileFaceNet` 同口径（`78.50%`）提升 **+18.75 个百分点**。
+- **开集 1:N 关键跃升（40 位留出测试者，20 人 40 手建库 + 20 人 40 手陌生人，各 400 次查询）**：在验证集标定的 `0.431` 阈值下，当前正式模型达到 **本人通过率 `98.00%`（392/400）、陌生人误认率 `0.00%`（0/400）**；按验证集严格 1% FAR 阈值 `0.447`，测试集通过率为 **`97.25%`（零误认）**，较一代 `MobileFaceNet` 同口径（`78.50%`）提升 **+18.75 个百分点**。
 - **跨机型泛化（632,000 负对）**：华为 EER **`0.78%`**、小米 **`0.70%`**、华为录→小米认 **`1.01%`**、小米录→华为认 **`0.75%`**，AUC 均达到 **`0.9996–0.9998`**；`TAR@FAR=0.01%` 跨机型最高提升 **+14.35%**（`75.45% → 89.80%`）。
 - **轻量与速度**：纯 PyTorch 实现（3.13M 参数，零新增线上依赖），CPU 单帧特征提取耗时 **`32.4 ms`**（快于同机旧 `MobileFaceNet` 的 `38.0 ms`）。
 
@@ -59,7 +59,7 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 
 ### 3.2 自训双指缝关键点检测器（`dfg-detector-v1`）
 
-为彻底消除近拍漏检并与 MPDv2 官方 ROI 保持 100% 几何同源，在 `src/palmverify/vision/dfg_detector.py` 实现了纯 PyTorch 轻量网络 **ResNet18-FPN（`DoubleFingerGapNet`）**，训练脚本见 `experiments/train_detector.py`：
+为降低近拍漏检并沿用 MPDv2 官方 ROI 的几何规则，在 `src/palmverify/vision/dfg_detector.py` 实现了纯 PyTorch 轻量网络 **ResNet18-FPN（`DoubleFingerGapNet`）**，训练脚本见 `experiments/train_detector.py`：
 
 - **输入与输出**：将任意长宽比原图等比缩放并灰边居中填充至 `256×256`，经 ResNet18 编码器与 128 通道 FPN 解码器输出 `64×64` 的 3 通道关键点热图，分别对应双指缝左点 $\mathbf{p}_5$ 、双指缝右点 $\mathbf{p}_6$ 和掌心中心 $\mathbf{p}_c$ 。
 - **亚像素解码与几何校验**：在每个热图峰值 $5\times 5$ 邻域做平方加权质心解码得到亚像素坐标。设双指缝间距 $L = \|\mathbf{p}_6 - \mathbf{p}_5\|_2$ 、水平单位向量 $\hat{\mathbf{x}} = (\mathbf{p}_6 - \mathbf{p}_5)/L$ 、向下单位向量 $\hat{\mathbf{y}} = (-\hat{x}_2, \hat{x}_1)$ 、中点 $\mathbf{m} = (\mathbf{p}_5 + \mathbf{p}_6)/2$ ，与论文一致地构造边长 $2.5L$ 、中心 $\mathbf{m} + 1.75L\hat{\mathbf{y}}$ 的正方形 ROI，并校验 $\mathbf{p}_c$ 相对 $\mathbf{m}$ 的投影落入合法三角范围及三点峰值置信度均不低于 `0.35`。
@@ -128,7 +128,7 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 按线上 `PalmVerifier` 逻辑（每人每只手用第 1 批前 3 张照片融合并归一化为模板，第 2 批单张查询），在测试集 40 位陌生人中取 20 人（40 只手）入库、另 20 人（40 只手）作为未登记陌生人进行 400 + 400 次查询：
 
 - **闭集 Rank-1 识别率**：验证集 **99.75%（399/400）**，测试集 **100.0%（400/400）**。
-- **开集阈值建议**：按验证集 1% 陌生人误认严格截断的阈值为 `0.591`（测试集陌生人误认率 `0.00%`，但偏保守导致通过率降至 `78.5%`）；结合 63 万负对 `FAR = 0.1%` 对应阈值（`0.42–0.44`），在线演示推荐通过 `--identify-threshold 0.43` 平衡通过率与防误识。
+- **开集阈值建议**：按验证集 1% 陌生人误认严格截断的阈值为 `0.591`（测试集陌生人误认率 `0.00%`，但偏保守导致通过率降至 `78.5%`）；结合 63 万负对 `FAR = 0.1%` 对应阈值（`0.42–0.44`），一代模型演示时曾使用 `--identify-threshold 0.43`。
 - **CPU 端到端联调**：真实 3 帧登记 + 跨批次同手查询返回 `matched`（相似度 **0.8151**），单帧总耗时 **244.5 ms**（裁剪 167.2 ms + 特征提取 20.9 ms）；陌生人原图返回 `unknown`（相似度 **0.0766**）；纯色无手图触发 `CaptureError` 正确拒识。
 
 ---
@@ -146,8 +146,8 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 
 1. **纯 PyTorch `MobileNetV2-GDC (14×14)`**（`src/palmverify/vision/deep_matcher.py`）：
    - 将 `MobileNetV2` 最后一个下采样阶段步长由 `2` 改为 `1`，保持与 `MobileFaceNet` 同等的 **`14×14` 高分辨率空间特征图**（196 个空间格），同时 100% 兼容 PyTorch 官方 ImageNet-1K 预训练权重（`mobilenet_v2-b0353104.pth`），零额外线上依赖；
-   - 用 **`14×14` 全局深度卷积（GDC）+ 无偏置 BNNeck（`BatchNorm1d(512, affine=False)`）** 替代 `AdaptiveAvgPool2d(1)`，完整保留对齐掌纹的 `(x, y)` 空间坐标并防止 ArcFace 常向量坍塌；全网参数量 `3.13M`。
-   - 对照实验中，使用 `AdaptiveAvgPool2d(1)`（GAP）的 21.5M 参数 `ResNet34` 预训练版虽然改善了 1:N 尾部（`DIR@1%FAR = 82.0%`），但因丢失空间位置导致华为 1:1 EER 退化至 `2.79%`、CPU 耗时翻倍至 `79.1 ms`，且随机初始化易发生坍塌，由此证实对齐掌纹必须采用轻量空间保留结构。
+   - 用 **`14×14` 全局深度卷积（GDC）+ 无偏置 BNNeck（`BatchNorm1d(512, affine=False)`）** 替代 `AdaptiveAvgPool2d(1)`，让各个特征通道学习不同掌心位置的权重，汇聚后输出 512 维向量；全网参数量 `3.13M`。
+   - 预训练 ResNet34 使用全局平均池化，验证集 1% FAR 档本人通过率为 82.0%，华为配对 EER 为 2.79%，CPU 提特征耗时 79.1 ms。该实验同时改变了骨干和池化方式，二者各自的贡献还需单独验证。
 2. **跨批次强数据增强（`--aug-profile strong`）**（`experiments/train.py`）：
    - 在镜像翻倍与全局光度扰动基础上，新增：**±10° 旋转 + 0.88–1.12× 缩放 + 0.95–1.05 非等比拉伸与 ±0.04 轻度错切**、**65% 概率非均匀侧光阴影梯度（±8%–±42%）**、**70% 概率 R/G/B 独立白平衡色温增益**、**50% 概率 Gamma 曝光曲线扰动**、**30% 概率暗光高斯噪点**，以及 **20% 概率小面积 Random Erasing / 反光斑模拟（2%–8% 面积）**。
 
@@ -158,10 +158,12 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 | 实验方案 | 华为 / 小米 / `h1→m2` / `m1→h2` EER | 40 手官方 ROI `DIR@1%FAR` | 40 手官方 ROI `DIR@2%FAR` | 1,585 张验证原图自动裁剪 EER / `DIR@2%FAR` | 验证集决策 |
 | --- | --- | ---: | ---: | ---: | --- |
 | 基线 `MobileFaceNet`（从头训 + 基础增强） | 1.10% / 1.69% / 1.75% / 1.39% | 63.00% | 71.50% | 3.30% / 69.75% | 一代基线 |
-| Exp 1 `MV2-GDC` 随机初始化 + 强增强 | 2.20% / 3.19% / 2.42% / 2.29% | 82.75% | 87.50% | — | 同构对照（确认强增强压制吸引子） |
+| Exp 1 `MV2-GDC` 随机初始化 + 强增强 | 2.20% / 3.19% / 2.42% / 2.29% | 82.75% | 87.50% | — | 与 Exp 2 对照初始化方式 |
 | **Exp 2 `MV2-GDC` ImageNet 预训练 + 强增强** | **1.11% / 1.04% / 1.13% / 0.95%** | **92.00%** | **93.00%** | 2.49% / **90.00%** | **验证集总胜出者** |
-| Exp 3 Exp 2 + `lcn_rgb` 局部光照归一化 | 1.45% / 1.08% / 1.04% / 1.76% | 85.75%（Ep7: 88.0%） | 89.25% | — | 叠加后放大皮肤噪点、抬高陌生人尾部，淘汰 |
-| Exp 4 Exp 2 + 9,446 张 DFG 训练 ROI 微调 | 1.13% / 1.09% / 1.25% / 0.95% | 88.50% | 90.00% | **2.32%** / 85.75% | 自动裁剪 1:1 略降 0.17%，但 1:N 尾部退化，淘汰 |
+| Exp 3 Exp 2 + `lcn_rgb` 局部光照归一化 | 1.45% / 1.08% / 1.04% / 1.76% | 85.75%（Ep7: 88.0%） | 89.25% | — | 严格档本人通过率低于 Exp 2 |
+| Exp 4 Exp 2 + 9,446 张 DFG 训练 ROI 微调 | 1.13% / 1.09% / 1.25% / 0.95% | 88.50% | 90.00% | **2.32%** / 85.75% | 自动裁剪配对 EER 降低 0.17 个百分点，一对多通过率下降 |
+
+一代基线采用本轮对照表的 63.00%。早期归档 `mobilefacenet/extended_benchmark.json` 对应另一次验证标定，记录为 63.50%。下文报告测试结果时采用各自归档的验证阈值。
 
 ### 6.4 最终胜出模型（Exp 2）留出测试集终评
 
@@ -178,8 +180,8 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 
 #### B. 40 手开集 1:N 留出测试与全量 1,600 张端到端自动裁剪
 
-- **40 手开集 1:N（阈值均由验证集锁定）**：
-  - 闭集 Rank-1：**`99.50%`（398/400）**；本人最难 5% 分位数 `0.4759`（中位 `0.7069`），400 名陌生人 × 40 手共 16,000 次比对最高分仅 **`0.4285`**；
+- **40 手开集 1:N（华为官方 ROI，阈值均由验证集锁定）**：
+  - 闭集 Rank-1：**`99.50%`（398/400）**；本人最难 5% 分位数 `0.4759`（中位 `0.7069`），20 名未登记者的 400 次查询与 40 只手共进行 16,000 次比对，最高分仅 **`0.4285`**；
   - 验证集 `2% FAR` 阈值 **`0.431`**：测试集本人通过率 **`98.00%`（392/400）**，陌生人误认率 **`0.00%`（0/400）**；
   - 验证集 `1% FAR` 阈值 **`0.447`**：测试集本人通过率 **`97.25%`（389/400）**，陌生人误认率 **`0.00%`（0/400）**。
 - **全量 1,600 张测试原图端到端评估（80 手，`dfg-detector-v1` + `MobileNetV2-GDC`）**：
@@ -196,8 +198,8 @@ conda activate PalmVerify
 # 1. 生成样本划分清单
 python -s -m experiments.prepare_mpd
 
-# 2. 训练并评估双指缝定位模型 -> artifacts/dfg_detector.pt
-python -s -m experiments.train_detector --device cuda --epochs 45 --batch-size 32
+# 2. 可选，独立复训定位器。下方复现实验继续使用已归档的 DFG
+python -s -m experiments.train_detector --device cuda --epochs 45 --batch-size 32 --output artifacts/runs/reproduce_mv2gdc/dfg_detector.pt --report artifacts/runs/reproduce_mv2gdc/dfg_detector_report.json
 
 # 3. 训练当前正式特征模型 MobileNetV2-GDC (14x14) ImageNet 预训练 + 强增强
 python -s -m experiments.train --device cuda --arch mobilenetv2_gdc --pretrained --preprocess none --aug-profile strong --optimizer sgd --learning-rate 0.04 --backbone-lr-scale 0.3 --weight-decay 5e-4 --epochs 40 --warmup-epochs 3 --margin-delay-epochs 1 --margin-warmup-epochs 5 --batch-size 64 --run-dir artifacts/runs/reproduce_mv2gdc
@@ -205,8 +207,9 @@ python -s -m experiments.train --device cuda --arch mobilenetv2_gdc --pretrained
 # 4. 评估官方 ROI、跨机型 + 1:N 基准、以及全量原图端到端流程
 python -s -m experiments.evaluate --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --output artifacts/runs/reproduce_mv2gdc/roi_report.json
 python -s -m experiments.evaluate_benchmark --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --include-test --output artifacts/runs/reproduce_mv2gdc/extended_benchmark.json
-python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --detector artifacts/dfg_detector.pt --output artifacts/runs/reproduce_mv2gdc/capture_report.json
+python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --detector artifacts/dfg_detector.pt --benchmark artifacts/runs/reproduce_mv2gdc/extended_benchmark.json --output artifacts/runs/reproduce_mv2gdc/capture_report.json
+python -s -m experiments.evaluate_enrollment --model-dir artifacts/runs/reproduce_mv2gdc --output artifacts/runs/reproduce_mv2gdc/capture_report.enrollment.json
 
-# 5. 一键启动当前正式系统（默认加载 dfg_detector.pt + mobilenetv2_gdc/best.pt，演示阈值 0.43）
+# 5. 一键启动当前正式系统（默认加载 dfg_detector.pt + mobilenetv2_gdc/best.pt，识别阈值约 0.431）
 python -s -m palmverify.demo --no-tunnel
 ```

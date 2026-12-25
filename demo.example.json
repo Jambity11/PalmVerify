@@ -5,7 +5,6 @@
   "checkpoint": "artifacts/mobilenetv2_gdc/best.pt",
   "detector": "artifacts/dfg_detector.pt",
   "calibration": "artifacts/mobilenetv2_gdc/capture_report.json",
-  "identify_threshold": 0.43,
   "database": "artifacts/demo.sqlite3",
   "device": "cpu",
   "port": 8000

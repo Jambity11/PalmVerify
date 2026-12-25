@@ -371,7 +371,7 @@ def main() -> None:
     parser.add_argument("--dfg-roi-dir", type=Path, help="Optional DFG-cropped train ROI cache dir for mixed fine-tuning.")
     parser.add_argument("--dfg-mix-prob", type=float, default=0.5, help="Probability of using DFG-cropped train ROI when available.")
     parser.add_argument("--arch", choices=SUPPORTED_ARCHS, default="mobilefacenet")
-    parser.add_argument("--pretrained", action="store_true", help="Initialize backbone with ImageNet weights (resnet34).")
+    parser.add_argument("--pretrained", action="store_true", help="Initialize backbone with ImageNet weights (resnet34 or mobilenetv2_gdc).")
     parser.add_argument("--preprocess", choices=SUPPORTED_PREPROCESS, default="none")
     parser.add_argument("--aug-profile", choices=("basic", "strong"), default="basic")
     parser.add_argument("--backbone-lr-scale", type=float, default=1.0, help="LR multiplier for pretrained ResNet34 conv layers.")

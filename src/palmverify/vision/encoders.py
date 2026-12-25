@@ -44,7 +44,7 @@ def load_encoder(
     checkpoint: Path | None, dinov2: Path | None, device_name: str,
 ) -> PalmEncoder:
     if (checkpoint is None) == (dinov2 is None):
-        raise ValueError("Choose one MobileFaceNet checkpoint or one DINOv2 directory.")
+        raise ValueError("Choose one trained checkpoint or one DINOv2 directory.")
     if dinov2 is None:
         model, device, data = load_model(checkpoint, device_name)
         arch, preprocess = checkpoint_metadata(data)

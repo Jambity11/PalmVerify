@@ -2,15 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#eef5ff"><title>PalmVerify · 电脑控制台</title>
-  <link rel="icon" href="/assets/app-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/studio.css?v=20261213-sample-tiles">
+  <meta name="theme-color" content="#f1f6ff"><title>PalmVerify · 电脑控制台</title>
+  <link rel="icon" href="/assets/brand/palm-48.png" type="image/png" sizes="48x48">
+  <link rel="apple-touch-icon" href="/assets/brand/palm-192.png">
+  <link rel="stylesheet" href="/assets/studio.css?v=android-app">
   <script src="/assets/cache-reset.js?v=20261203-dual"></script>
   <script type="module" src="/assets/console.js?v=20261213-sample-tiles"></script>
 </head>
 <body class="desktop" data-view="work">
   <header class="studio-header">
-    <a class="studio-brand" href="/"><span class="brand-symbol">P</span><span>PalmVerify<small>掌纹识别工作台</small></span></a>
+    <a class="studio-brand" href="/"><img src="/assets/brand/palm-192.png" alt="" width="40" height="40"><span>PalmVerify<small>掌纹工作台</small></span></a>
     <div class="header-actions">
       <span id="phone-status" class="connection-state" data-connected="false">等待采集端连接</span>
       <button id="view-toggle" class="button quiet" aria-pressed="false">演示模式</button>
@@ -29,7 +30,7 @@
     </aside>
     <section class="display-column" aria-label="识别与录入">
       <section class="display-panel">
-        <div class="display-toolbar"><h2 id="mode-label">刷掌识别</h2><button id="open-debug" class="button secondary" type="button" aria-haspopup="dialog">查看诊断</button></div>
+        <div class="display-toolbar"><h2 id="mode-label">刷掌识别</h2><button id="open-debug" class="button quiet" type="button" aria-haspopup="dialog">查看诊断</button></div>
         <div id="main-result" class="result-card" aria-live="polite"></div>
         <div id="match-score" class="match-score" hidden>
           <div class="candidate-label"><strong id="match-score-value"></strong><span id="match-threshold"></span></div>
@@ -124,12 +125,13 @@
         <div id="person-controls"></div>
       </dialog>
   <aside id="pair-card" class="panel pair-card" aria-labelledby="pair-title">
-    <div class="section-heading"><h2 id="pair-title">手机连接</h2></div>
+    <div class="section-heading"><h2 id="pair-title">扫码连接</h2></div>
     <p id="card-phone-status" class="connection-state" data-connected="false">等待连接</p>
     <div class="pair-qr"><img id="pair-qr" alt="手机扫码配对 PalmVerify" hidden><p id="qr-message">正在准备二维码…</p></div>
+    <p class="pair-instruction">配对后手机可管理人员，请仅用可信设备扫码。</p>
     <a id="phone-link" class="phone-link" target="_blank" rel="noopener noreferrer"></a>
     <p id="tunnel-status" class="helper" role="status"></p>
-    <div class="pair-actions"><a id="open-local-scanner" class="button primary" href="/scan" target="_blank" rel="noopener noreferrer">电脑摄像头采集</a><button id="copy-link" class="button secondary" disabled>复制手机链接</button><button id="unpair" class="button secondary" hidden>断开并重新配对</button></div>
+    <div class="pair-actions"><button id="copy-link" class="button secondary" disabled>复制配对链接</button><button id="unpair" class="button secondary" hidden>断开并重新配对</button><a id="open-local-scanner" class="button quiet" href="/scan" target="_blank" rel="noopener noreferrer">电脑摄像头采集</a></div>
     <details id="connection-settings" class="connection-settings"><summary>设置手机 HTTPS 入口</summary>
       <form id="connection-form"><label for="public-url">HTTPS 入口域名</label><input id="public-url" type="url" placeholder="https://palm.example.com" autocomplete="url" required><button class="button secondary full" type="submit">更新本次入口</button></form>
       <p class="helper">填写正在使用的通道域名。使用期间保持电脑服务与通道运行。</p>

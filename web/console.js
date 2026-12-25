@@ -50,7 +50,7 @@ function enrollmentPerson() {
 
 function updateHandAction(person = enrollmentPerson()) {
   const side = form.elements.namedItem("side").value;
-  const replacing = person?.sides.includes(side);
+  const replacing = person?.sides.includes(side) || person?.outdated_sides?.includes(side);
   $("replace-note").hidden = !replacing;
   const action = replacing ? "开始重录" : person ? "开始补录" : "开始录入";
   $("send-task").textContent = side ? action + handName(side) : "开始手机录入";
@@ -72,7 +72,7 @@ function updateProfile() {
     const recorded = Boolean(person?.sides.includes(side));
     status.hidden = !person;
     status.dataset.recorded = String(recorded);
-    status.textContent = recorded ? "已录入" : "待录入";
+    status.textContent = recorded ? "已录入" : person?.outdated_sides?.includes(side) ? "需重录" : "待录入";
   }
   updateHandAction(person);
 }
@@ -111,10 +111,11 @@ function renderPersonControls() {
   $("managed-person").textContent = person.name;
   const controls = document.createElement("div"); controls.className = "person-hands";
   for (const side of ["left", "right"]) {
-    const recorded = person.sides.includes(side);
+    const outdated = person.outdated_sides?.includes(side);
+    const recorded = person.sides.includes(side) || outdated;
     const hand = document.createElement("div"); hand.className = "person-hand";
     const label = document.createElement("span"); label.className = "hand-tag"; label.dataset.recorded = String(recorded);
-    label.textContent = `${handName(side)} ${recorded ? "已录入" : "待录入"}`;
+    label.textContent = `${handName(side)} ${outdated ? "需重录" : recorded ? "已录入" : "待录入"}`;
     const actions = document.createElement("div"); actions.className = "person-actions";
     actions.append(makeButton(recorded ? "重录" : "录入", () => prepareHand(person, side)));
     if (recorded) {
@@ -205,10 +206,11 @@ function renderPeoplePage() {
     const name = document.createElement("strong"); name.textContent = person.name; name.title = person.name;
     const hands = document.createElement("span"); hands.className = "person-side-summary";
     for (const side of ["left", "right"]) {
-      const recorded = person.sides.includes(side);
+      const outdated = person.outdated_sides?.includes(side);
+      const recorded = person.sides.includes(side) || outdated;
       const label = document.createElement("span"); label.className = "hand-tag"; label.dataset.recorded=String(recorded);
-      label.textContent = `${handName(side)} ${recorded ? "✓" : "—"}`;
-      label.setAttribute("aria-label", `${handName(side)}${recorded ? "已录入" : "待录入"}`);
+      label.textContent = `${handName(side)} ${outdated ? "需重录" : recorded ? "✓" : "—"}`;
+      label.setAttribute("aria-label", `${handName(side)}${outdated ? "需重录" : recorded ? "已录入" : "待录入"}`);
       hands.append(label);
     }
     meta.append(name, hands);
@@ -363,7 +365,7 @@ form.addEventListener("submit", async event => {
   const person = enrollmentPerson();
   const side = form.elements.namedItem("side").value;
   const data = new FormData(); data.set("side",side);
-  if (person) { data.set("person_id",person.id); data.set("replace",String(person.sides.includes(side))); }
+  if (person) { data.set("person_id",person.id); data.set("replace",String(person.sides.includes(side) || Boolean(person.outdated_sides?.includes(side)))); }
   else {
     data.set("name",$("person-name").value.trim());
     const file = $("person-avatar").files[0];

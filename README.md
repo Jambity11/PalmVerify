@@ -6,9 +6,9 @@
 
 ## 当前进度
 
-- 电脑控制台、手机采集页、二维码配对、双端同步、三张照片录入、PCA 特征分布可视化和人员管理已实现。
+- 电脑工作台与手机扫码页均支持人员管理和三张照片录入，电脑端同步展示识别结果与 PCA 特征分布。详见[手机管理人员](docs/phone-console.md#手机管理人员)。
 - DFG 定位模型、当前正式特征模型 **`MobileNetV2-GDC (14×14)`（ImageNet 预训练 + 跨光照强增强）**、历史基线 `MobileFaceNet` 及配套报告均已入库，普通 Git 克隆会一并取得。
-- 留出 40 人测试集终评：官方 ROI 标准配对准确率 **`99.13%`**（全量 63.2 万负对华为 EER **`0.78%`**、小米 **`0.70%`**）；40 手开集 1:N 在阈值 `0.431` 下达到 **本人通过率 `98.00%`、陌生人误认 `0.00%`**；全量 1,600 张测试原图端到端自动裁剪配对准确率 **`97.58%`**；CPU 单帧提特征 `32.4 ms`。完整消融与测试条件见[实验报告](docs/experiment-report.md)。
+- 在华为官方 ROI 的 40 手开集测试中，已登记者 392/400 次认对且通过，未登记者 0/400 次被误认。用 1,600 张华为原图跑 DFG 有 30 张裁剪失败，成功裁剪后的配对准确率为 97.58%。详见[汇报提纲](docs/presentation-guide.md)和[实验报告](docs/experiment-report.md)。
 - 当前待办：用新正式模型完成真机录入、本人识别与陌生人识别实测联调，并视需要以 120 人全量原图升级定位器。
 
 ## 快速启动
@@ -48,17 +48,17 @@ uv 直接执行下表命令。Miniconda 每次新开终端先执行 `conda activ
 | 本机查看控制台或用电脑摄像头 | `uv run palmverify --no-tunnel` | `palmverify --no-tunnel` |
 | 手机扫码，启动已配置的隧道 | `uv run palmverify` | `palmverify` |
 
-启动后电脑自动打开 [本机控制台](http://127.0.0.1:8000)。使用电脑摄像头时，点击右侧「电脑摄像头采集」即可在新标签页拍摄。
+启动后电脑自动打开[本机控制台](http://127.0.0.1:8000)。在顶部「设备连接」中可打开电脑摄像头采集页。工作台同页显示识别、最近记录、特征分布和人员库。
 
 **手机扫码前的准备**
 
 1. 首次使用，复制 `demo.example.json` 为 `demo.json`。已有本地配置时编辑现有文件。
 2. 按[双端使用与配对](docs/phone-console.md#域名与隧道配置教程)准备 Cloudflare Named Tunnel，将 `cloudflared.exe` 放到 `artifacts/tools/`，填写自己的 `public_url` 和 `tunnel_name`。
-3. 核对本地配置的 `checkpoint`、`detector`、`calibration` 与示例一致，按表中「手机扫码」一行启动。手机用独立 Chrome 或 Safari 打开右侧二维码，后端重启后重新扫码。
+3. 核对本地配置的 `checkpoint`、`detector`、`calibration` 与示例一致，按表中「手机扫码」一行启动。手机用独立 Chrome 或 Safari 扫描当前识别区的二维码，也可在顶部「设备连接」中打开二维码。后端重启后重新扫码。
 
 已录入人员及掌纹模板保存在本地 SQLite 中。详细操作见[录入与识别](docs/phone-console.md#录入与识别)。
 
-一键启动器与示例配置默认使用阈值 `0.43`（对应新模型验证集 `2%` 陌生人误认档，在 40 手留出测试集实测 **98.0% 本人通过、0.0% 陌生人误认**；验证集 `1%` 严格档为 `0.447`，测试集 `97.25%` 通过、零误认）。阈值依据见[实验报告](docs/experiment-report.md#64-最终胜出模型exp-2留出测试集终评)与[数据与评估](docs/data-and-evaluation.md#实时识别)。切换模型后，重新采集该模型版本下的人员模板。
+启动器和 API 默认从配套报告读取一对多识别阈值（约 0.431）。旧版 `demo.json` 请按[升级说明](docs/phone-console.md#一键启动)更新权重和报告路径，移除旧的 `identify_threshold`。旧档案保留，切换模型后需要重新录入掌纹。详见[阈值依据](docs/data-and-evaluation.md#实时识别)。
 
 ## 仓库怎么读
 
@@ -66,7 +66,7 @@ uv 直接执行下表命令。Miniconda 每次新开终端先执行 `conda activ
 | --- | --- |
 | [docs/](docs/README.md) | 文档导航：架构、数据、训练、云端操作和手机使用 |
 | `src/palmverify/` | 应用服务、配对会话、模板存储和启动器 |
-| `src/palmverify/vision/` | DFG、MediaPipe、MobileFaceNet、DINOv2、LBP 及共享预处理 |
+| `src/palmverify/vision/` | DFG、MediaPipe、MobileNetV2-GDC、MobileFaceNet、DINOv2、LBP 及共享预处理 |
 | `web/` | 电脑控制台、手机采集页、本地 MediaPipe Web 与头像资源 |
 | `experiments/` | 数据清单、两阶段训练及离线评估；脚本索引见[开发指南](docs/development.md#实验入口) |
 | [artifacts/](artifacts/README.md) | 模型、标定报告、实验产物、运行工具和本地数据库 |

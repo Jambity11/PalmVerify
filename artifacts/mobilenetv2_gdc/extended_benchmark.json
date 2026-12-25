@@ -1,5 +1,6 @@
 {
   "checkpoint": "artifacts\\runs\\exp2_mv2gdc_pretrained\\best.pt",
+  "checkpoint_sha256": "a78d0bbf2702e3f67559eca29f5e8c9b06f12c0b0b58da30876670311a99c25d",
   "checkpoint_epoch": 38,
   "arch": "mobilenetv2_gdc",
   "preprocess": "none",

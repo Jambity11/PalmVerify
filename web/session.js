@@ -20,16 +20,23 @@ export async function api(path, token, options = {}) {
 }
 
 export function syncSession(token, role, onState, onConnection) {
+  let scannerKey = "";
   const key = `palmverify-${role}-client`;
   const clientId = sessionStorage.getItem(key) || crypto.randomUUID();
   sessionStorage.setItem(key, clientId);
   let socket, timer, heartbeat, lastSeen = 0, stopped = false, sequence = -1, retries = 0;
+  function applyState(snapshot) {
+    if (stopped || !snapshot || snapshot.sequence <= sequence) return;
+    sequence = snapshot.sequence;
+    onState(snapshot);
+  }
   function connect() {
     if (stopped) return;
+    let paired = false;
     onConnection(false, "正在连接电脑…");
     socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws?client_id=${clientId}`, ["palmverify", `token.${token}`]);
     socket.addEventListener("open", () => {
-      retries = 0; lastSeen = Date.now(); onConnection(true, "已连接");
+      lastSeen = Date.now();
       heartbeat = setInterval(() => {
         if (Date.now() - lastSeen > 45000) socket.close();
         else if (socket.readyState === WebSocket.OPEN) socket.send("ping");
@@ -38,16 +45,23 @@ export function syncSession(token, role, onState, onConnection) {
     socket.addEventListener("message", event => {
       lastSeen = Date.now();
       const packet = JSON.parse(event.data);
-      if (packet.type === "state" && packet.state.sequence >= sequence) {
-        sequence = packet.state.sequence; onState(packet.state);
+      if (packet.type === "state" && !stopped) {
+        scannerKey = packet.scanner_key || "";
+        applyState(packet.state);
+        if (!paired) {
+          paired = true;
+          retries = 0;
+          onConnection(true, "已连接");
+        }
       }
     });
     socket.addEventListener("close", event => {
+      scannerKey = "";
       clearInterval(heartbeat);
       if (stopped) return;
       if ([4401, 4409, 1008].includes(event.code)) {
         stopped = true;
-        onConnection(false, event.code === 4409 ? "已有手机连接，请在电脑端断开后重新扫码。" : "配对已过期，请在电脑端重新扫码。", true);
+        onConnection(false, event.code === 4409 ? "已有采集页连接。请关闭旧页面后刷新，或在电脑端重新配对。" : "配对已过期，请在电脑端重新扫码。", true, event.code);
         return;
       }
       onConnection(false, "连接中断，正在重连…");
@@ -56,20 +70,21 @@ export function syncSession(token, role, onState, onConnection) {
     socket.addEventListener("error", () => socket.close());
   }
   connect();
-  return { clientId, close() { stopped = true; clearTimeout(timer); clearInterval(heartbeat); socket?.close(); } };
+  return { clientId, applyState, get scannerKey() { return scannerKey; },
+    close() { scannerKey = ""; stopped = true; clearTimeout(timer); clearInterval(heartbeat); socket?.close(); } };
 }
 
 const avatarCache = new Map();
-export function avatarNode(person, token, className = "avatar") {
+export function avatarNode(person, token, className = "avatar", headers = {}) {
   const node = document.createElement("span");
   node.className = className;
   node.textContent = person?.name?.slice(0, 1) || "掌";
   if (person?.id && person.has_avatar) {
     let pending = avatarCache.get(person.id);
     if (!pending) {
-      pending = fetch(`/api/people/${person.id}/avatar`, {headers: {Authorization: `Bearer ${token}`}})
+      pending = fetch(`/api/people/${person.id}/avatar`, {headers: {...headers, Authorization: `Bearer ${token}`}})
         .then(response => { if (!response.ok) throw new Error(); return response.blob(); })
-        .then(blob => URL.createObjectURL(blob)).catch(() => null);
+        .then(blob => URL.createObjectURL(blob)).catch(() => { avatarCache.delete(person.id); return null; });
       avatarCache.set(person.id, pending);
     }
     pending.then(url => {
@@ -93,8 +108,15 @@ export function resultCard(target, result, token, {showScore = true} = {}) {
     empty: "先录入第一位成员", idle: "等待手机拍摄", processing: "正在处理照片",
     enrollment_wait: "等待手机采集", retry: "这张需要重拍"})[status] || "等待手机拍摄";
   const detail = document.createElement("p");
-  detail.textContent = matched ? `${handName(result.side)}${status === "enrolled" ? " · 已保存掌纹模板" : showScore ? ` · 相似度 ${scoreText(result.score)}` : " · 已匹配"}` :
-    ({sample: "稍微换个角度，再开始采集下一张", empty: "在电脑的人员库发起录入",
+  if (matched) {
+    const side = document.createElement("span");
+    side.className = "result-hand";
+    side.textContent = handName(result.side);
+    const value = document.createElement("span");
+    value.textContent = status === "enrolled" ? "已保存掌纹模板" : showScore ? `相似度 ${scoreText(result.score)}` : "已匹配";
+    detail.append(side, " ", value);
+  } else detail.textContent =
+    ({sample: "稍微换个角度，再开始采集下一张", empty: "在人员库发起录入",
       processing: "电脑已收到照片，正在分析掌心", enrollment_wait: "在手机上开始采集这一张",
       retry: result?.message})[status] || "在手机上看准掌心，再点「拍摄并识别」";
   const time = document.createElement("span"); time.className = "result-time";

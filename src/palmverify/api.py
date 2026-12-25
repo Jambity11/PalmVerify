@@ -26,6 +26,8 @@ class BrowserAssets(StaticFiles):
     """Keep browser runtime MIME types independent of the Windows registry."""
 
     async def get_response(self, path: str, scope):
+        if Path(path.casefold()).parts[:1] == ("workbench",):
+            raise HTTPException(404)
         response = await super().get_response(path, scope)
         content_type = {
             ".js": "text/javascript; charset=utf-8",
@@ -85,6 +87,9 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def index():
+        workbench = web_dir / "workbench-build" / "index.html"
+        if workbench.is_file():
+            return FileResponse(workbench)
         return FileResponse(web_dir / "console.html")
 
     @app.get("/scan", include_in_schema=False)

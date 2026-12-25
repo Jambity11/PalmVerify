@@ -103,7 +103,6 @@ def main():
     config = json.loads(args.config.read_text(encoding="utf-8-sig"))
     enrollment = json.loads(args.enrollment.read_text(encoding="utf-8-sig"))
     profiles = enrollment["profiles"]
-    threshold = float(config["identify_threshold"])
     database = Path(config["database"])
     roots = args.raw_dir or [Path(directory) for directory in RAW_DIRS]
     if not database.is_file() or database.resolve() != Path(enrollment["database"]).resolve():
@@ -118,8 +117,9 @@ def main():
     verifier = PalmVerifier(
         Path(config["checkpoint"]), Path(config["calibration"]),
         Path(config.get("landmarker", "artifacts/hand_landmarker.task")), database,
-        config.get("device", "cpu"), identify_threshold=threshold, detector=Path(config["detector"]),
+        config.get("device", "cpu"), identify_threshold=config.get("identify_threshold"), detector=Path(config["detector"]),
     )
+    threshold = verifier.identify_threshold
     rows = []
     try:
         if enrollment["model_version"] != verifier.version:

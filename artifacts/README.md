@@ -10,6 +10,7 @@
 | `dfg_detector_report.json` | 定位、裁剪重叠度与失败率报告 | 是 |
 | `mobilenetv2_gdc/best.pt` | **当前正式特征权重**（第 38 轮 ImageNet 预训练 `MobileNetV2-GDC 14×14` + 强增强） | 是 |
 | `mobilenetv2_gdc/capture_report.json` | 当前正式模型在全量 1,600 验证 / 1,600 测试原图上的标定报告，启动时校验指纹 | 是 |
+| `mobilenetv2_gdc/capture_report.enrollment.json` | 三张录入同手检查的验证阈值、测试结果与模型指纹 | 是 |
 | `mobilenetv2_gdc/roi_report.json` | 当前正式模型官方 ROI 标准配对评估 | 是 |
 | `mobilenetv2_gdc/extended_benchmark.json` | 当前正式模型跨机型（63.2 万负对）与 40 手开集 1:N 完整基准 | 是 |
 | `mobilenetv2_gdc/train.log` | 当前正式模型 40 轮训练日志 | 是 |
@@ -17,7 +18,9 @@
 | `hand_landmarker.task` | 手机实时取景的 MediaPipe 模型，可由下载脚本生成 | 本地 |
 | `tools/cloudflared.exe` | 手机 HTTPS 入口所需的隧道客户端 | 本地 |
 
-正式应用默认配置三项：`checkpoint=artifacts/mobilenetv2_gdc/best.pt`、`detector=artifacts/dfg_detector.pt`、`calibration=artifacts/mobilenetv2_gdc/capture_report.json`（演示阈值 `0.43`）。后端自动选择定位器时也优先使用已有的 `dfg_detector.pt`；显式配置方便确认当前组合。
+正式应用默认配置三项：`checkpoint=artifacts/mobilenetv2_gdc/best.pt`、`detector=artifacts/dfg_detector.pt`、`calibration=artifacts/mobilenetv2_gdc/capture_report.json`（`identify_threshold` 取自同目录 `extended_benchmark.json` 的验证集 2% FAR 档，约 0.431）。后端自动选择定位器时也优先使用已有的 `dfg_detector.pt`；显式配置方便确认当前组合。
+
+部署时将同目录的 `capture_report.enrollment.json` 一起复制。服务使用其验证集阈值检查三张录入照，并核对模型指纹、裁剪版本和数据清单。缺少配套文件时沿用原报告的配对阈值检查录入。复现流程见[三张照片的录入检查](../docs/data-and-evaluation.md#三张照片的录入检查)。
 
 ## 按需保留的本地产物
 
@@ -45,7 +48,7 @@
 artifacts/runs/roi-augmentation/
 ├── dfg_detector.pt
 ├── dfg_detector_report.json
-└── mobilefacenet/
+└── mobilenetv2_gdc/
     ├── best.pt
     ├── last.pt
     ├── train.log

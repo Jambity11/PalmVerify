@@ -8,6 +8,8 @@
   "photos_per_session_limit": null,
   "device_filter": "h",
   "threshold": 0.23886986076831818,
+  "identify_threshold": 0.43097370862960815,
+  "identify_threshold_source": "extended_benchmark.json#open_set_1n_validation.operating_points.imp_far_2pct.threshold",
   "official_threshold": 0.28604039549827576,
   "validation": {
     "available_originals": 1600,

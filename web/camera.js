@@ -41,18 +41,29 @@ export function drawPalmROI(canvas, geometry, ready) {
   const context = canvas.getContext("2d");
   context.clearRect(0, 0, canvas.width, canvas.height);
   if (!geometry?.corners) return;
-  const color = ready ? "#63efb6" : "#ffce75";
+  const color = ready ? "#6affcd" : "#ffcf78";
+  const width = Math.max(2, Math.min(canvas.width, canvas.height) / 300);
+  context.save();
   context.strokeStyle = color;
-  context.fillStyle = ready ? "#63efb612" : "#ffce7510";
-  context.lineWidth = Math.max(3, canvas.width / 260);
-  context.lineJoin = "round";
+  context.fillStyle = ready ? "#63efb610" : "#ffce750a";
+  context.lineWidth = width * .6;
+  context.lineJoin = context.lineCap = "round";
+  context.shadowColor = "#05153288";
+  context.shadowBlur = width;
   context.beginPath();
   geometry.corners.forEach(([x, y], index) => index ? context.lineTo(x, y) : context.moveTo(x, y));
   context.closePath(); context.fill(); context.stroke();
-  context.fillStyle = color;
-  for (const [x, y] of geometry.corners) {
-    context.beginPath(); context.arc(x, y, context.lineWidth * 1.4, 0, Math.PI * 2); context.fill();
-  }
+  // Use the same corner marks as the illustrated palm on the start screen.
+  context.lineWidth = width * 1.75;
+  context.beginPath();
+  geometry.corners.forEach(([x, y], index, corners) => {
+    const [px, py] = corners[(index + 3) % 4], [nx, ny] = corners[(index + 1) % 4];
+    context.moveTo(x + (px - x) * .15, y + (py - y) * .15);
+    context.lineTo(x, y);
+    context.lineTo(x + (nx - x) * .15, y + (ny - y) * .15);
+  });
+  context.stroke();
+  context.restore();
 }
 
 export function roiQuality(context, video, geometry) {

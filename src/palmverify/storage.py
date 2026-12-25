@@ -92,18 +92,18 @@ class TemplateStore:
     def people(self, version: str) -> list[dict]:
         with closing(sqlite3.connect(self.path)) as database:
             rows = database.execute(
-                "SELECT people.id, name, avatar IS NOT NULL, templates.side "
+                "SELECT people.id, name, avatar IS NOT NULL, templates.side, templates.version "
                 "FROM people LEFT JOIN templates ON people.id = templates.account "
-                "AND templates.version = ? ORDER BY name, people.id, templates.side",
-                (version,),
+                "ORDER BY name, people.id, templates.side"
             ).fetchall()
         people = {}
-        for person_id, name, has_avatar, side in rows:
+        for person_id, name, has_avatar, side, saved_version in rows:
             person = people.setdefault(person_id, {
-                "id": person_id, "name": name, "has_avatar": bool(has_avatar), "sides": [],
+                "id": person_id, "name": name, "has_avatar": bool(has_avatar),
+                "sides": [], "outdated_sides": [],
             })
             if side is not None:
-                person["sides"].append(side)
+                person["sides" if saved_version == version else "outdated_sides"].append(side)
         return list(people.values())
 
     def person_templates(self, version: str) -> list[tuple[str, str, bool, str, np.ndarray]]:
