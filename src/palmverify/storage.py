@@ -34,12 +34,18 @@ class TemplateStore:
                 "points BLOB NOT NULL CHECK(length(points) = 48), PRIMARY KEY (account, side))"
             )
 
-    def get(self, account: str, side: str) -> tuple[str, np.ndarray] | None:
+    def get(self, account: str, side: str, version: str | None = None) -> tuple[str, np.ndarray] | None:
         with closing(sqlite3.connect(self.path)) as database:
-            row = database.execute(
-                "SELECT version, feature FROM templates WHERE account = ? AND side = ?",
-                (account, side),
-            ).fetchone()
+            if version is None:
+                row = database.execute(
+                    "SELECT version, feature FROM templates WHERE account = ? AND side = ?",
+                    (account, side),
+                ).fetchone()
+            else:
+                row = database.execute(
+                    "SELECT version, feature FROM templates WHERE account = ? AND side = ? AND version = ?",
+                    (account, side, version),
+                ).fetchone()
         if row is None:
             return None
         return row[0], np.frombuffer(row[1], dtype="<f4")
@@ -63,7 +69,9 @@ class TemplateStore:
                 )
             conflict = (
                 "DO UPDATE SET version=excluded.version, feature=excluded.feature"
-                if replace else "DO NOTHING"
+                if replace else
+                "DO UPDATE SET version=excluded.version, feature=excluded.feature "
+                "WHERE templates.version != excluded.version"
             )
             row = database.execute(
                 "INSERT INTO templates (account, side, version, feature) "

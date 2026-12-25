@@ -39,8 +39,8 @@ npm run build --prefix web/workbench
 | `src/palmverify/storage.py` | SQLite 人物、头像及带版本的掌纹模板 |
 | `src/palmverify/vision/dfg_detector.py` | ResNet18-FPN 定位网络、热图解码和双指缝裁剪 |
 | `src/palmverify/vision/roi.py` | 统一定位裁剪入口、MediaPipe 几何及图像解码 |
-| `src/palmverify/vision/deep_matcher.py` | MobileFaceNet、ArcFace 和特征预处理 |
-| `src/palmverify/vision/encoders.py` | MobileFaceNet / DINOv2 的统一特征接口 |
+| `src/palmverify/vision/deep_matcher.py` | MobileNetV2-GDC、MobileFaceNet、ArcFace 和特征预处理 |
+| `src/palmverify/vision/encoders.py` | MobileNetV2-GDC / MobileFaceNet / DINOv2 的统一特征接口 |
 | `src/palmverify/vision/matcher.py` | LBP 对照匹配器 |
 | `web/console.*`、`web/studio.css` | 电脑工作台 |
 | `web/scan.*`、`web/camera.js` | 手机采集及本地追踪 |
@@ -57,7 +57,7 @@ npm run build --prefix web/workbench
 | --- | --- |
 | `experiments.prepare_mpd` | 扫描官方 ROI，生成固定受试者划分清单 |
 | `experiments.train_detector` | 从原图和 MAT 训练、评估 DFG |
-| `experiments.train` | 从官方 ROI 训练 MobileFaceNet + ArcFace |
+| `experiments.train` | 从官方 ROI 训练 MobileNetV2-GDC 等模型，使用 ArcFace |
 | `experiments.evaluate` | 官方 ROI 的配对评估；省略深度权重时使用 LBP |
 | `experiments.evaluate_capture` | 原图自动裁剪、同批官方 ROI 对照及阈值标定 |
 | `experiments.evaluate_enrollment` | [三张录入一致性标定](data-and-evaluation.md#三张照片的录入检查)，比较同手和混手照片组合 |

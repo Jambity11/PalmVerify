@@ -81,6 +81,7 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--landmarker", type=Path, default=ROOT / "artifacts" / LANDMARK_MODEL)
     parser.add_argument("--detector", type=Path, help="Backend palm ROI detector (.pt or .task).")
+    parser.add_argument("--benchmark", type=Path, help="Import the 2% FAR identification threshold from a matching ROI benchmark.")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--batch-size", type=int, default=32)
@@ -97,6 +98,19 @@ def main() -> None:
     manifest_hash = sha256(args.manifest.read_bytes()).hexdigest()
     if args.checkpoint and encoder.manifest_sha256 != manifest_hash:
         parser.error("The checkpoint and evaluation manifest use different data splits.")
+    identification = {}
+    if args.benchmark:
+        benchmark = json.loads(args.benchmark.read_text(encoding="utf-8"))
+        if (benchmark.get("checkpoint_sha256") != encoder.fingerprint or
+                benchmark.get("manifest_sha256") != manifest_hash):
+            parser.error("Run evaluate_benchmark with the same checkpoint and manifest first.")
+        points = benchmark["open_set_1n_validation"]["operating_points"]
+        identification = {
+            "identify_threshold": points["imp_far_2pct"]["threshold"],
+            "identify_threshold_source": (
+                f"{args.benchmark.name}#open_set_1n_validation.operating_points.imp_far_2pct.threshold"
+            ),
+        }
     raw_paths = {p.stem: p for p in args.raw_dir.iterdir() if p.suffix.lower() == ".jpg"}
     cropper_model = args.detector or default_cropper_model(args.landmarker.parent, args.landmarker)
     cropper = PalmCropper(cropper_model, device=args.device)
@@ -124,6 +138,7 @@ def main() -> None:
         "photos_per_session_limit": args.photos_per_session,
         "device_filter": "h",
         "threshold": capture_threshold,
+        **identification,
         "official_threshold": official_threshold,
         **{
             split: {

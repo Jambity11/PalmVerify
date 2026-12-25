@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-labelledby="title desc">
+  <title id="title">预训练与强增强组合取得最高的本人识别通过率</title>
+  <desc id="desc">华为官方掌心图，验证集40手图库，陌生人误认率为百分之一时，本人认对且通过率依次为63%、82.75%、92%、85.75%和88.50%。</desc>
+  <rect width="1440" height="760" fill="#ffffff"/>
+  <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" fill="#142943">
+    <text x="56" y="75" font-size="40" font-weight="bold">预训练配合强增强，已登记者通过率达到 92%</text>
+    <text x="58" y="126" font-size="24" fill="#495d74">验证集 · 华为官方 ROI · 40 只手登记 · 各模型按陌生人误认率 1% 选取阈值</text>
+    <text x="58" y="204" font-size="21" fill="#455d7b">训练方案</text>
+    <text x="482" y="204" font-size="21" fill="#455d7b">认对身份和手别，且相似度通过阈值的查询比例</text>
+    <path d="M482 228V628" stroke="#d7e1ed" stroke-width="1.5"/>
+    <text x="482" y="665" font-size="21" text-anchor="middle" fill="#5b6e84">0%</text>
+    <path d="M634 228V628" stroke="#d7e1ed" stroke-width="1.5"/>
+    <text x="634" y="665" font-size="21" text-anchor="middle" fill="#5b6e84">20%</text>
+    <path d="M786 228V628" stroke="#d7e1ed" stroke-width="1.5"/>
+    <text x="786" y="665" font-size="21" text-anchor="middle" fill="#5b6e84">40%</text>
+    <path d="M938 228V628" stroke="#d7e1ed" stroke-width="1.5"/>
+    <text x="938" y="665" font-size="21" text-anchor="middle" fill="#5b6e84">60%</text>
+    <path d="M1090 228V628" stroke="#d7e1ed" stroke-width="1.5"/>
+    <text x="1090" y="665" font-size="21" text-anchor="middle" fill="#5b6e84">80%</text>
+    <path d="M1242 228V628" stroke="#d7e1ed" stroke-width="1.5"/>
+    <text x="1242" y="665" font-size="21" text-anchor="middle" fill="#5b6e84">100%</text>
+    <g transform="translate(0 268)" fill="#1d324a">
+      <text x="58" y="9" font-size="25" font-weight="bold">一代</text>
+      <text x="165" y="9" font-size="23">MobileFaceNet 基础增强</text>
+      <rect x="482" y="-18" width="478.8" height="36" rx="5" fill="#adc4df"/>
+      <text x="1378" y="10" font-size="29" font-weight="bold" text-anchor="end">63.00%</text>
+    </g>
+    <g transform="translate(0 348)" fill="#1d324a">
+      <text x="58" y="9" font-size="25" font-weight="bold">Exp 1</text>
+      <text x="165" y="9" font-size="23">随机初始化 + 强增强</text>
+      <rect x="482" y="-18" width="628.9" height="36" rx="5" fill="#adc4df"/>
+      <text x="1378" y="10" font-size="29" font-weight="bold" text-anchor="end">82.75%</text>
+    </g>
+    <g transform="translate(0 428)" fill="#125ad1">
+      <text x="58" y="9" font-size="25" font-weight="bold">Exp 2</text>
+      <text x="165" y="9" font-size="23">ImageNet 预训练 + 强增强</text>
+      <rect x="482" y="-18" width="699.2" height="36" rx="5" fill="#1564e8"/>
+      <text x="1378" y="10" font-size="29" font-weight="bold" text-anchor="end">92.00%</text>
+    </g>
+    <g transform="translate(0 508)" fill="#1d324a">
+      <text x="58" y="9" font-size="25" font-weight="bold">Exp 3</text>
+      <text x="165" y="9" font-size="23">Exp 2 + 局部光照归一化</text>
+      <rect x="482" y="-18" width="651.7" height="36" rx="5" fill="#adc4df"/>
+      <text x="1378" y="10" font-size="29" font-weight="bold" text-anchor="end">85.75%</text>
+    </g>
+    <g transform="translate(0 588)" fill="#1d324a">
+      <text x="58" y="9" font-size="25" font-weight="bold">Exp 4</text>
+      <text x="165" y="9" font-size="23">Exp 2 + 自动裁剪图微调</text>
+      <rect x="482" y="-18" width="672.6" height="36" rx="5" fill="#adc4df"/>
+      <text x="1378" y="10" font-size="29" font-weight="bold" text-anchor="end">88.50%</text>
+    </g>
+    <text x="58" y="722" font-size="20" fill="#51647b">数据来自 PalmVerify 实验报告第 6.3 节。验证集包含 400 次已登记查询和 400 次未登记查询。</text>
+  </g>
+</svg>

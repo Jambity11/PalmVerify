@@ -30,13 +30,13 @@ python -s -m experiments.train_detector --device cuda --epochs 45 --batch-size 3
 
 缓存默认写入 `artifacts/dfg_cache/`，可用 `--cache-dir` 指定。原图在其他位置时追加 `--raw-dir 路径`。
 
-## 2. 训练特征模型 MobileFaceNet
+## 2. 训练正式特征模型 MobileNetV2-GDC
 
 ```powershell
-python -s -m experiments.train --device cuda --epochs 70 --batch-size 64 --learning-rate 0.05 --run-dir artifacts/runs/reproduce/mobilefacenet
+python -s -m experiments.train --device cuda --arch mobilenetv2_gdc --pretrained --preprocess none --aug-profile strong --optimizer sgd --learning-rate 0.04 --backbone-lr-scale 0.3 --weight-decay 5e-4 --epochs 40 --warmup-epochs 3 --margin-delay-epochs 1 --margin-warmup-epochs 5 --batch-size 64 --run-dir artifacts/runs/reproduce/mobilenetv2_gdc
 ```
 
-输入官方 ROI，按人物和手别区分身份。训练配置为镜像身份扩充、几何与光照增强、SGD、5 轮预热和余弦学习率衰减。每轮验证，按 FAR 与 FRR 的平均值选择最佳轮次。正式实验的最佳模型为第 31 轮，当前复现以自己的验证记录为准。
+输入官方 ROI，按人物和手别区分身份。训练配置为镜像身份扩充、几何与光照增强、SGD、3 轮学习率预热和余弦学习率衰减。每轮验证，按 FAR 与 FRR 的平均值选择最佳轮次。Exp 2 使用 ImageNet 预训练骨干，骨干学习率为新层的 30%，最佳模型为第 38 轮，当前复现以自己的验证记录为准。
 
 - `best.pt`：验证表现最佳，评估和推理使用。
 - `last.pt`：最近一轮的完整训练状态，续训使用。
@@ -45,7 +45,7 @@ python -s -m experiments.train --device cuda --epochs 70 --batch-size 64 --learn
 续训使用相同数据与参数，追加 `--resume`：
 
 ```powershell
-python -s -m experiments.train --device cuda --epochs 70 --batch-size 64 --learning-rate 0.05 --run-dir artifacts/runs/reproduce/mobilefacenet --resume
+python -s -m experiments.train --device cuda --arch mobilenetv2_gdc --pretrained --preprocess none --aug-profile strong --optimizer sgd --learning-rate 0.04 --backbone-lr-scale 0.3 --weight-decay 5e-4 --epochs 40 --warmup-epochs 3 --margin-delay-epochs 1 --margin-warmup-epochs 5 --batch-size 64 --run-dir artifacts/runs/reproduce/mobilenetv2_gdc --resume
 ```
 
 按需要将终端输出保存为该运行目录的 `train.log`。内存或显存不足时调整批大小，并在新实验记录中注明。
@@ -53,13 +53,15 @@ python -s -m experiments.train --device cuda --epochs 70 --batch-size 64 --learn
 ## 3. 评估官方 ROI 和原图流程
 
 ```powershell
-python -s -m experiments.evaluate --device cuda --checkpoint artifacts/runs/reproduce/mobilefacenet/best.pt --output artifacts/runs/reproduce/mobilefacenet/roi_report.json
-python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/runs/reproduce/mobilefacenet/best.pt --detector artifacts/runs/reproduce/dfg_detector.pt --output artifacts/runs/reproduce/mobilefacenet/capture_report.json
+python -s -m experiments.evaluate --device cuda --checkpoint artifacts/runs/reproduce/mobilenetv2_gdc/best.pt --output artifacts/runs/reproduce/mobilenetv2_gdc/roi_report.json
+python -s -m experiments.evaluate_benchmark --device cuda --checkpoint artifacts/runs/reproduce/mobilenetv2_gdc/best.pt --include-test --output artifacts/runs/reproduce/mobilenetv2_gdc/extended_benchmark.json
+python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/runs/reproduce/mobilenetv2_gdc/best.pt --detector artifacts/runs/reproduce/dfg_detector.pt --benchmark artifacts/runs/reproduce/mobilenetv2_gdc/extended_benchmark.json --output artifacts/runs/reproduce/mobilenetv2_gdc/capture_report.json
+python -s -m experiments.evaluate_enrollment --model-dir artifacts/runs/reproduce/mobilenetv2_gdc --detector artifacts/runs/reproduce/dfg_detector.pt --output artifacts/runs/reproduce/mobilenetv2_gdc/capture_report.enrollment.json
 ```
 
-两项评估均在验证集选阈值，再输出测试集结果。原图流程还报告裁剪失败率，以及相同照片对上自动 ROI 和官方 ROI 的差异。使用独立输出目录可保留实验之间的可比性。
+验证集用于选阈值。候选方案筛选时先去掉 `--include-test`，确定模型后再运行完整测试。原图报告借助 `--benchmark` 核对模型和数据清单，写入官方 ROI 验证集的一对多阈值。三张录入检查单独标定。原图流程还报告裁剪失败率，以及相同照片对上自动 ROI 和官方 ROI 的差异。使用独立输出目录可保留实验之间的可比性。
 
-## 4. 可选流水线
+## 4. 一代 MobileFaceNet 对照流水线
 
 定位模型准备好后，可以串联特征训练、官方 ROI 评估和原图标定：
 
@@ -67,10 +69,10 @@ python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/r
 python -s -m experiments.run_pipeline --device cuda --roi-dir "MPDv2/generations/2-ROI verification/ROI" --raw-dir "MPDv2/original palms/PalmSet/PalmSet" --detector artifacts/runs/reproduce/dfg_detector.pt --run-dir artifacts/runs/reproduce/mobilefacenet --epochs 70 --batch-size 64 --learning-rate 0.05
 ```
 
-该入口负责特征模型相关步骤，DFG 由第 1 步独立训练。流水线默认参数已与当前特征训练配置对齐；断点恢复追加 `--resume`。
+该入口负责特征模型相关步骤，DFG 由第 1 步独立训练。复现 Exp 2 使用第 2、3 步的独立命令；断点恢复追加 `--resume`。
 
 ## 5. 接回应用
 
 将本地 `demo.json` 的 `checkpoint`、`detector`、`calibration` 指向本次实验的对应文件。识别阈值按独立验证结果设置。重新启动后，为新模型版本重新录入人员；操作见[双端使用与配对](phone-console.md)。
 
-现有实验的 `0.43` 是对应正式权重的演示建议。新特征或裁剪配置在自己的验证集重新选择阈值，记录本人通过与陌生人误认表现。
+当前应用从正式原图报告读取约 0.431 的识别阈值。新特征或裁剪配置在自己的验证集重新选择阈值，记录本人通过与陌生人误认表现。

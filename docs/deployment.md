@@ -8,7 +8,7 @@
 
 | 任务 | 需要上传的数据 |
 | --- | --- |
-| 训练 MobileFaceNet | 16,000 张官方 ROI + 固定 `mpd_roi.csv` |
+| 训练 MobileNetV2-GDC 或 MobileFaceNet | 16,000 张官方 ROI + 固定 `mpd_roi.csv` |
 | 训练 DFG | 原始 JPG + 同名 MAT + 固定 `mpd_roi.csv` |
 | 原图标定与评估 | 验证 / 测试原图 + 官方 ROI + 两个模型权重 + 固定清单 |
 | 运行已训练应用 | 代码、网页、模型和标定报告；人员通过界面录入 |
@@ -22,7 +22,7 @@
 在本地仓库根目录准备一个新上传包，包含代码、页面、固定清单与正式模型：
 
 ```powershell
-tar -cf artifacts/palmverify-upload.tar --exclude __pycache__ .gitignore pyproject.toml README.md AGENTS.md demo.example.json src experiments web docs reference artifacts/mpd_roi.csv artifacts/dfg_detector.pt artifacts/dfg_detector_report.json artifacts/mobilefacenet artifacts/hand_landmarker.task
+tar -cf artifacts/palmverify-upload.tar --exclude __pycache__ .gitignore pyproject.toml README.md AGENTS.md demo.example.json src experiments web docs reference artifacts/mpd_roi.csv artifacts/dfg_detector.pt artifacts/dfg_detector_report.json artifacts/mobilenetv2_gdc artifacts/mobilefacenet artifacts/hand_landmarker.task
 ssh -p 35394 root@region-1.autodl.com "mkdir -p /root/autodl-tmp/PalmVerify/data"
 scp -P 35394 artifacts/palmverify-upload.tar root@region-1.autodl.com:/root/autodl-tmp/PalmVerify/
 ```
@@ -65,7 +65,9 @@ nohup python -s -u -m experiments.train_detector --device cuda \
 tail -f artifacts/runs/cloud/detector.log
 ```
 
-定位训练结束后，运行特征训练及两项评估：
+复现正式 Exp 2 时，按[训练指南第 2、3 节](training.md)执行。使用本页上传目录时，为读取 ROI 的命令指定 `--roi-dir data/ROI`，为读取原图的命令指定 `--raw-dir data/PalmSet`。将定位器路径改为本次训练产物或使用正式 DFG。
+
+以下为一代 MobileFaceNet 训练及评估对照命令。
 
 ```bash
 nohup python -s -u -m experiments.run_pipeline --device cuda \

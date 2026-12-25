@@ -103,13 +103,17 @@ def main() -> None:
     packages = ("numpy", "Pillow", "scikit-image")
     score = similarity
     output = args.output or (DEEP_REPORT if args.checkpoint else REPORT)
+    arch, preprocess = "mobilefacenet", "none"
     if args.checkpoint:
-        from palmverify.vision.deep_matcher import cosine_similarity, load_model, roi_embeddings
+        from palmverify.vision.deep_matcher import (
+            checkpoint_metadata, cosine_similarity, load_model, roi_embeddings,
+        )
 
         model, device, checkpoint = load_model(args.checkpoint, args.device)
         if checkpoint["manifest_sha256"] != sha256(args.manifest.read_bytes()).hexdigest():
             raise ValueError("The checkpoint and evaluation manifest use different data splits.")
-        method = "mobilefacenet_arcface"
+        arch, preprocess = checkpoint_metadata(checkpoint)
+        method = f"{arch}_arcface"
         packages = ("numpy", "Pillow", "torch")
         score = cosine_similarity
 
@@ -119,7 +123,10 @@ def main() -> None:
         paths = [args.roi_dir / sample.filename for sample in subset]
         print(f"{split}: extracting {method} from {len(paths)} images", flush=True)
         if args.checkpoint:
-            features = roi_embeddings(model, paths, device, args.batch_size, args.workers)
+            features = roi_embeddings(
+                model, paths, device, args.batch_size, args.workers,
+                arch=arch, preprocess=preprocess,
+            )
         else:
             features = np.stack([extract_feature_from_file(path) for path in paths])
         results[split] = evaluate_split(subset, features, seed, score)
@@ -138,6 +145,8 @@ def main() -> None:
     }
     if args.checkpoint:
         report["checkpoint_epoch"] = checkpoint["epoch"]
+        report["arch"] = arch
+        report["preprocess"] = preprocess
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))

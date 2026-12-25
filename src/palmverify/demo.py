@@ -50,7 +50,7 @@ def main():
     elif config.get("dinov2"):
         command += ["--dinov2", config["dinov2"]]
     else:
-        command += ["--checkpoint", "artifacts/mobilefacenet/best.pt"]
+        command += ["--checkpoint", "artifacts/mobilenetv2_gdc/best.pt"]
     for key in ("calibration", "landmarker", "detector", "identify_threshold"):
         if config.get(key) is not None:
             command += ["--" + key.replace("_", "-"), str(config[key])]

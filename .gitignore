@@ -22,5 +22,13 @@ Thumbs.db
 !/artifacts/mobilefacenet/roi_report.json
 !/artifacts/mobilefacenet/extended_benchmark.json
 !/artifacts/mobilefacenet/train.log
+!/artifacts/mobilenetv2_gdc/
+/artifacts/mobilenetv2_gdc/*
+!/artifacts/mobilenetv2_gdc/best.pt
+!/artifacts/mobilenetv2_gdc/capture_report.json
+!/artifacts/mobilenetv2_gdc/capture_report.enrollment.json
+!/artifacts/mobilenetv2_gdc/roi_report.json
+!/artifacts/mobilenetv2_gdc/extended_benchmark.json
+!/artifacts/mobilenetv2_gdc/train.log
 /demo.json
 /web/workbench/node_modules/

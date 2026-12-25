@@ -47,12 +47,14 @@ def measure(same, mixed, threshold):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
-    parser.add_argument("--output", type=Path, default=Path("artifacts/runs/flow-review/enrollment.json"))
+    parser.add_argument("--detector", type=Path, default=Path("artifacts/dfg_detector.pt"))
+    parser.add_argument("--model-dir", type=Path, default=Path("artifacts/mobilenetv2_gdc"))
+    parser.add_argument("--output", type=Path, default=Path("artifacts/runs/mv2gdc-integration/enrollment.json"))
     args = parser.parse_args()
     torch.set_num_threads(min(4, torch.get_num_threads()))
-    base = Path("artifacts/mobilefacenet")
+    base = args.model_dir
     encoder = load_encoder(base / "best.pt", None, "cpu")
-    cropper = PalmCropper(Path("artifacts/dfg_detector.pt"))
+    cropper = PalmCropper(args.detector)
     baseline = json.loads((base / "capture_report.json").read_text(encoding="utf-8"))
     manifest_hash = sha256(MANIFEST.read_bytes()).hexdigest()
     if (baseline["checkpoint_sha256"] != encoder.fingerprint or
@@ -63,6 +65,7 @@ def main():
     samples = load_manifest(MANIFEST)
     raw = {p.stem: p for p in args.raw_dir.glob("*") if p.suffix.lower() == ".jpg"}
     report = {key: baseline[key] for key in ("checkpoint_sha256", "landmarker_sha256", "crop_version", "manifest_sha256")}
+    report["encoder"] = encoder.name
     report["protocol"] = "Huawei session 1. All same-hand triples vs two from one hand plus one from a different hand. Minimum pair score, validation EER."
     for split in ("validation", "test"):
         groups = defaultdict(list)

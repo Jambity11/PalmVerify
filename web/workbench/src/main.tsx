@@ -200,7 +200,7 @@ function Diagnostics({ result, state }: { result: Result | null; state: Snapshot
   const threshold = result?.threshold ?? state.threshold
   return <>
     <dl className="diagnostic-meta">
-      <div><dt>特征模型</dt><dd>{state.model === 'mobilefacenet' ? 'MobileFaceNet' : state.model}</dd></div>
+      <div><dt>特征模型</dt><dd>{state.model === 'mobilenetv2_gdc' ? 'MobileNetV2-GDC' : state.model === 'mobilefacenet' ? 'MobileFaceNet' : state.model}</dd></div>
       <div><dt>识别阈值</dt><dd>{scoreText(threshold)}</dd></div>
     </dl>
     {result?.debug && <><div className="diagnostic-images">

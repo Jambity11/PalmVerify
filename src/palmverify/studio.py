@@ -313,8 +313,8 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             studio.notice = "已断开手机，请扫描新二维码。"
         for socket in old_phones:
             try:
-                await socket.close(code=4401, reason="请重新扫码配对。")
-            except (RuntimeError, OSError, WebSocketDisconnect):
+                await asyncio.wait_for(socket.close(code=4401, reason="请重新扫码配对。"), timeout=2)
+            except (RuntimeError, OSError, WebSocketDisconnect, asyncio.TimeoutError):
                 pass
         await studio.publish()
         return {"ok": True}
@@ -336,7 +336,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 if person is None:
                     raise HTTPException(404, "人物档案已删除，请刷新列表。")
                 name = person["name"]
-                if studio.verifier.store.get(person_id, side) is not None and not replace:
+                if studio.verifier.store.get(person_id, side, studio.verifier.version) is not None and not replace:
                     raise HTTPException(409, "这只手已有模板，请选择重录或另一只手。")
             elif not name:
                 raise HTTPException(422, "请填写人物姓名。")
@@ -446,16 +446,19 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                         "capture_id", "timestamp", "status", "name", "side", "score",
                     ) if key in result})
         except (CaptureError, SampleRejected, TemplateExists) as exc:
-            if task_id == studio.task["id"]:
-                studio.notice = str(exc)
-                studio.latest = {
-                    "status": "retry", "message": str(exc), "capture_id": capture_id,
-                    "server_ms": round((perf_counter() - start) * 1000, 1),
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                }
+            async with studio.lock:
+                if task_id == studio.task["id"]:
+                    studio.notice = str(exc)
+                    studio.latest = {
+                        "status": "retry", "message": str(exc), "capture_id": capture_id,
+                        "server_ms": round((perf_counter() - start) * 1000, 1),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
             raise HTTPException(422, str(exc)) from exc
         finally:
-            studio.busy = None
+            async with studio.lock:
+                if studio.busy == capture_id:
+                    studio.busy = None
             await studio.publish()
         # HTTP and WebSocket can arrive in either order. Both carry a revision.
         studio.require(request, "phone")

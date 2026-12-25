@@ -159,8 +159,8 @@ def main() -> None:
             "config.json", "preprocessor_config.json", "model.safetensors",
         )]
     else:
-        args.checkpoint = args.checkpoint or artifacts / "mobilefacenet" / "best.pt"
-        calibration = args.calibration or artifacts / "mobilefacenet" / "capture_report.json"
+        args.checkpoint = args.checkpoint or artifacts / "mobilenetv2_gdc" / "best.pt"
+        calibration = args.calibration or artifacts / "mobilenetv2_gdc" / "capture_report.json"
         database = args.database or artifacts / "templates.sqlite3"
         model_files = [args.checkpoint]
     for path in (*model_files, calibration, args.landmarker,

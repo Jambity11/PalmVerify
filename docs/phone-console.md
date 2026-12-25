@@ -4,7 +4,7 @@
 
 ## 一键启动
 
-首次使用先按[快速启动](../README.md#快速启动)选择 uv 或 Miniconda，准备应用环境和手机追踪模型 `artifacts/hand_landmarker.task`。正式 DFG、MobileFaceNet 权重与报告已入库，文件职责见[模型与产物说明](../artifacts/README.md)。
+首次使用先按[快速启动](../README.md#快速启动)选择 uv 或 Miniconda，准备应用环境和手机追踪模型 `artifacts/hand_landmarker.task`。正式 DFG、MobileNetV2-GDC 权重与报告已入库，文件职责见[模型与产物说明](../artifacts/README.md)。
 
 使用电脑摄像头时，可以加 `--no-tunnel` 启动，在顶部「设备连接」中点击「电脑摄像头采集」打开本机 `/scan` 页。使用手机扫码时，将公共示例复制为本地配置，填写已接入 Cloudflare 的 HTTPS 域名和隧道名。
 
@@ -18,15 +18,14 @@ if (-not (Test-Path demo.json)) { Copy-Item demo.example.json demo.json }
 
 ```json
 {
-  "checkpoint": "artifacts/mobilefacenet/best.pt",
+  "checkpoint": "artifacts/mobilenetv2_gdc/best.pt",
   "detector": "artifacts/dfg_detector.pt",
-  "calibration": "artifacts/mobilefacenet/capture_report.json",
-  "identify_threshold": 0.43,
+  "calibration": "artifacts/mobilenetv2_gdc/capture_report.json",
   "device": "cpu"
 }
 ```
 
-将这些字段合并到本地配置，保留自己的域名、隧道和数据库路径。旧配置中的 `dinov2` 字段在切换后移除。示例阈值用于演示，严格陌生人识别实验的阈值与成绩见[实时识别](data-and-evaluation.md#实时识别)。
+将这些字段合并到本地配置，保留自己的域名、隧道和数据库路径。移除旧的 `dinov2`、`identify_threshold`，让服务读取配套标定值。旧版模板会标为待重录，建议切换前备份数据库及同名的 `.pca.json` 文件。严格陌生人识别实验的阈值与成绩见[实时识别](data-and-evaluation.md#实时识别)。
 
 之后每次在仓库根目录启动。使用 uv 时运行 `uv run palmverify`。使用 Miniconda 时先运行 `conda activate PalmVerify`，再运行 `palmverify`。
 
@@ -90,7 +89,7 @@ Cloudflare 的登录证书和隧道凭据沿用当前用户的 `.cloudflared` �
 
 查询照片使用与录入样本相同的坐标轴。图表按各轴的数据范围分别缩放，读数以刻度为准。点击人物列表或图例可定位到该人的星标，并标明左右手。当查询点落在当前视野外时，图自动将其移到视野内。相似度和阈值来自完整特征。
 
-本地有 `artifacts/mpd-demo-10.json` 及其记录的原图时，在仓库根目录运行 `uv run python -m experiments.prepare_demo_pca` 可重新准备这张图。命令读取现有人员库，生成与数据库同名的 `.pca.json` 文件。重启服务后加载新文件。三张照片的坐标绑定录入时的 PCA 坐标轴，模型或坐标轴变更后只显示适用的数据。重录会替换星标和圆点，删除模板会同时移除对应坐标。暂未准备 PCA 文件时，录入照常保存模板，待准备好后可重录保存坐标。
+本地有 `artifacts/mpd-demo-10.json` 及其记录的原图时，在仓库根目录运行 `uv run python -m experiments.prepare_demo_pca` 可重新准备这张图。使用独立版本的演示库时，追加与数据库相配的清单参数，例如 `--enrollment artifacts/runs/mv2gdc-integration/mpd-demo-10.json`。命令读取现有人员库，生成与数据库同名的 `.pca.json` 文件。重启服务后加载新文件。三张照片的坐标绑定录入时的 PCA 坐标轴，模型或坐标轴变更后只显示适用的数据。重录会替换星标和圆点，删除模板会同时移除对应坐标。暂未准备 PCA 文件时，录入照常保存模板，待准备好后可重录保存坐标。
 
 手机可以通过浏览器菜单「添加到主屏幕」，使用独立窗口打开，入口由 `app.webmanifest` 提供。开发期从网络加载页面与脚本，登记和识别需要连接正在运行的电脑后端。`cache-reset.js` 会注销旧版 Service Worker 并清理 PalmVerify 缓存，迁移时页面可能自动刷新一次。`sw.js` 仅保留旧客户端迁移注销用途。若主屏幕入口提示配对过期，从电脑重新扫码。
 
@@ -119,7 +118,7 @@ Cloudflare 的登录证书和隧道凭据沿用当前用户的 `.cloudflared` �
 - Named Tunnel 启动后持续报 TLS 握手错误，并且节点地址是 `198.18.x.x` 时，检查代理软件的 TUN、Fake-IP 与 DNS 接管。在关闭相关接管后，可在管理员 PowerShell 运行 `ipconfig /flushdns`，再启动隧道。
 - 缺网或隧道异常会显示在连接面板，并保留本地控制台。查看终端日志确认 `Registered tunnel connection`。本机可以用 `/api/health` 检查后端。
 - `--no-browser` 可关闭自动打开浏览器。`--quick` 明确选择旧的临时隧道方式，启动器会从日志提取生成的域名并更新二维码。
-- 直接启动 API 的命令为 `python -s -m palmverify.api --identify-threshold 0.43`，默认选择正式 MobileFaceNet 和已有 DFG。此时自行维护隧道，手机仍通过电脑二维码配对。DINOv2 对照的显式模型组合见[开发指南](development.md#本地预训练-dinov2-试跑)。
+- 直接启动 API 的命令为 `python -s -m palmverify.api`，默认选择正式 MobileNetV2-GDC 和已有 DFG。此时自行维护隧道，手机仍通过电脑二维码配对。DINOv2 对照的显式模型组合见[开发指南](development.md#本地预训练-dinov2-试跑)。
 
 当前网页入口为电脑 `/` 和手机 `/scan`。录入通过任务下发与逐张拍摄接口完成。旧手动上传和单独扫码页面及其接口已移除。
 
