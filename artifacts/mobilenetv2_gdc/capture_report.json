@@ -1,0 +1,62 @@
+{
+  "crop_version": "dfg-detector-v1",
+  "encoder": "mobilenetv2_gdc",
+  "checkpoint_sha256": "a78d0bbf2702e3f67559eca29f5e8c9b06f12c0b0b58da30876670311a99c25d",
+  "landmarker_sha256": "44035a0fa803ff0bf232500969709ba0900bb2635be6a4380c6033329a961c3b",
+  "checkpoint_epoch": 38,
+  "manifest_sha256": "a180c6bab27b1e062fe6c55b71a282ca4b1ba66af8f6e7bb9f58ac7cf9c4d464",
+  "photos_per_session_limit": null,
+  "device_filter": "h",
+  "threshold": 0.23886986076831818,
+  "official_threshold": 0.28604039549827576,
+  "validation": {
+    "available_originals": 1600,
+    "unreadable": 0,
+    "crop_failures": 15,
+    "crop_failure_rate": 0.009375,
+    "cropped": 1585,
+    "paired_images": 1585,
+    "paired_hands": 80,
+    "automatic": {
+      "positive_pairs": 7857,
+      "negative_pairs": 7857,
+      "mean_positive_score": 0.5869966149330139,
+      "mean_negative_score": 0.004842069000005722,
+      "false_accept_rate": 0.024945908107420135,
+      "false_reject_rate": 0.024945908107420135
+    },
+    "official_on_same_pairs": {
+      "positive_pairs": 7857,
+      "negative_pairs": 7857,
+      "mean_positive_score": 0.6360817551612854,
+      "mean_negative_score": 0.005095244850963354,
+      "false_accept_rate": 0.010182003309151075,
+      "false_reject_rate": 0.010182003309151075
+    }
+  },
+  "test": {
+    "available_originals": 1600,
+    "unreadable": 0,
+    "crop_failures": 30,
+    "crop_failure_rate": 0.01875,
+    "cropped": 1570,
+    "paired_images": 1570,
+    "paired_hands": 80,
+    "automatic": {
+      "positive_pairs": 7723,
+      "negative_pairs": 7723,
+      "mean_positive_score": 0.6112518906593323,
+      "mean_negative_score": 0.009405815973877907,
+      "false_accept_rate": 0.024213388579567525,
+      "false_reject_rate": 0.024213388579567525
+    },
+    "official_on_same_pairs": {
+      "positive_pairs": 7723,
+      "negative_pairs": 7723,
+      "mean_positive_score": 0.6690778136253357,
+      "mean_negative_score": 0.009980936534702778,
+      "false_accept_rate": 0.011135569079373301,
+      "false_reject_rate": 0.002848633950537356
+    }
+  }
+}

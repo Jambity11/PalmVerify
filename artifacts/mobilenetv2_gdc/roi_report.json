@@ -1,0 +1,36 @@
+{
+  "method": "mobilenetv2_gdc_arcface",
+  "device": "h",
+  "reference_session": "1",
+  "probe_session": "2",
+  "split_seed": 42,
+  "pair_seeds": {
+    "validation": 43,
+    "test": 44
+  },
+  "versions": {
+    "numpy": "2.5.5",
+    "Pillow": "13.0.0",
+    "torch": "2.10.0+cu128"
+  },
+  "threshold": 0.2881011962890625,
+  "validation": {
+    "positive_pairs": 8000,
+    "negative_pairs": 8000,
+    "mean_positive_score": 0.6354478597640991,
+    "mean_negative_score": 0.007549938280135393,
+    "false_accept_rate": 0.01075,
+    "false_reject_rate": 0.01075
+  },
+  "test": {
+    "positive_pairs": 8000,
+    "negative_pairs": 8000,
+    "mean_positive_score": 0.6646742224693298,
+    "mean_negative_score": 0.008426434360444546,
+    "false_accept_rate": 0.01125,
+    "false_reject_rate": 0.00625
+  },
+  "checkpoint_epoch": 38,
+  "arch": "mobilenetv2_gdc",
+  "preprocess": "none"
+}

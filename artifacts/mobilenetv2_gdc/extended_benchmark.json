@@ -1,0 +1,187 @@
+{
+  "checkpoint": "artifacts\\runs\\exp2_mv2gdc_pretrained\\best.pt",
+  "checkpoint_epoch": 38,
+  "arch": "mobilenetv2_gdc",
+  "preprocess": "none",
+  "manifest_sha256": "a180c6bab27b1e062fe6c55b71a282ca4b1ba66af8f6e7bb9f58ac7cf9c4d464",
+  "validation": {
+    "huawei_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.011118670886075962,
+      "eer_acc": 0.988881329113924,
+      "eer_threshold": 0.2885843515396118,
+      "auc": 0.9994197916337025,
+      "tar_at_far_1pct": 0.987375,
+      "tar_at_far_01pct": 0.9475,
+      "tar_at_far_001pct": 0.86825,
+      "thr_at_far_01pct": 0.4057558476924896,
+      "mean_pos": 0.6354443430900574,
+      "mean_neg": 0.006929120980203152
+    },
+    "xiaomi_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.010360759493670869,
+      "eer_acc": 0.9896392405063291,
+      "eer_threshold": 0.2941504418849945,
+      "auc": 0.9994446824564873,
+      "tar_at_far_1pct": 0.989375,
+      "tar_at_far_01pct": 0.931125,
+      "tar_at_far_001pct": 0.839875,
+      "thr_at_far_01pct": 0.4161163866519928,
+      "mean_pos": 0.6326120495796204,
+      "mean_neg": 0.008227713406085968
+    },
+    "cross_h1_to_m2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.011261867088607611,
+      "eer_acc": 0.9887381329113923,
+      "eer_threshold": 0.2839648723602295,
+      "auc": 0.9993009017009493,
+      "tar_at_far_1pct": 0.98625,
+      "tar_at_far_01pct": 0.928375,
+      "tar_at_far_001pct": 0.847625,
+      "thr_at_far_01pct": 0.4028303623199463,
+      "mean_pos": 0.6277250647544861,
+      "mean_neg": 0.006922605913132429
+    },
+    "cross_m1_to_h2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.009499999999999977,
+      "eer_acc": 0.9905,
+      "eer_threshold": 0.2998194694519043,
+      "auc": 0.9992851300435126,
+      "tar_at_far_1pct": 0.991375,
+      "tar_at_far_01pct": 0.930875,
+      "tar_at_far_001pct": 0.84625,
+      "thr_at_far_01pct": 0.4123091399669647,
+      "mean_pos": 0.6329023241996765,
+      "mean_neg": 0.0077901240438222885
+    }
+  },
+  "open_set_1n_validation": {
+    "gallery_subjects": 20,
+    "gallery_hands": 40,
+    "reg_probes": 400,
+    "imp_probes": 400,
+    "closed_set_rank1_acc": 0.9975,
+    "reg_p05": 0.40067103654146197,
+    "reg_median": 0.6534617841243744,
+    "imp_p95": 0.3876461207866664,
+    "imp_p99": 0.441520322561264,
+    "imp_max": 0.49158984422683716,
+    "operating_points": {
+      "imp_far_1pct": {
+        "threshold": 0.4468683898448944,
+        "open_set_dir": 0.92,
+        "impostor_far": 0.01
+      },
+      "imp_far_2pct": {
+        "threshold": 0.43097370862960815,
+        "open_set_dir": 0.93,
+        "impostor_far": 0.02
+      },
+      "imp_far_5pct": {
+        "threshold": 0.397916316986084,
+        "open_set_dir": 0.9525,
+        "impostor_far": 0.05
+      }
+    }
+  },
+  "test": {
+    "huawei_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.007844145569620226,
+      "eer_acc": 0.9921558544303798,
+      "eer_threshold": 0.3016083240509033,
+      "auc": 0.9997286909612342,
+      "tar_at_far_1pct": 0.99375,
+      "tar_at_far_01pct": 0.9735,
+      "tar_at_far_001pct": 0.914625,
+      "thr_at_far_01pct": 0.38055306673049927,
+      "mean_pos": 0.6646728515625,
+      "mean_neg": 0.008028174750506878
+    },
+    "xiaomi_all_pairs": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.006992088607594923,
+      "eer_acc": 0.9930079113924051,
+      "eer_threshold": 0.30168354511260986,
+      "auc": 0.9997540418314873,
+      "tar_at_far_1pct": 0.993875,
+      "tar_at_far_01pct": 0.972875,
+      "tar_at_far_001pct": 0.8945,
+      "thr_at_far_01pct": 0.3849495053291321,
+      "mean_pos": 0.6671926379203796,
+      "mean_neg": 0.008090110495686531
+    },
+    "cross_h1_to_m2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.010125000000000026,
+      "eer_acc": 0.989875,
+      "eer_threshold": 0.2833338975906372,
+      "auc": 0.9996048867681961,
+      "tar_at_far_1pct": 0.98975,
+      "tar_at_far_01pct": 0.963125,
+      "tar_at_far_001pct": 0.898,
+      "thr_at_far_01pct": 0.3853088617324829,
+      "mean_pos": 0.658674418926239,
+      "mean_neg": 0.008883167989552021
+    },
+    "cross_m1_to_h2": {
+      "pos_pairs": 8000,
+      "neg_pairs": 632000,
+      "eer": 0.0074999999999999754,
+      "eer_acc": 0.9925,
+      "eer_threshold": 0.30421143770217896,
+      "auc": 0.9997166475474684,
+      "tar_at_far_1pct": 0.994375,
+      "tar_at_far_01pct": 0.967625,
+      "tar_at_far_001pct": 0.907875,
+      "thr_at_far_01pct": 0.38497763872146606,
+      "mean_pos": 0.6633204221725464,
+      "mean_neg": 0.0070862481370568275
+    }
+  },
+  "open_set_1n_test": {
+    "gallery_subjects": 20,
+    "gallery_hands": 40,
+    "reg_probes": 400,
+    "imp_probes": 400,
+    "closed_set_rank1_acc": 0.995,
+    "reg_p05": 0.4758993357419968,
+    "reg_median": 0.7069386839866638,
+    "imp_p95": 0.36982074677944177,
+    "imp_p99": 0.4217179298400879,
+    "imp_max": 0.4284939765930176,
+    "operating_points": {
+      "imp_far_1pct": {
+        "threshold": 0.4468683898448944,
+        "open_set_dir": 0.9725,
+        "impostor_far": 0.0
+      },
+      "imp_far_2pct": {
+        "threshold": 0.43097370862960815,
+        "open_set_dir": 0.98,
+        "impostor_far": 0.0
+      },
+      "imp_far_5pct": {
+        "threshold": 0.397916316986084,
+        "open_set_dir": 0.99,
+        "impostor_far": 0.02
+      },
+      "far_01pct_1to1": {
+        "threshold": 0.4057558476924896,
+        "open_set_dir": 0.99,
+        "impostor_far": 0.02
+      }
+    }
+  },
+  "cpu_emb_ms": 32.37
+}
