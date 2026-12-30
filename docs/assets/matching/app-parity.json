@@ -1,0 +1,11 @@
+{
+  "outcomes": {
+    "correct": 763,
+    "rejected": 765,
+    "false_accept": 12
+  },
+  "matching_ms_p50_p95": [
+    1.7166499892482534,
+    2.6208699913695455
+  ]
+}
