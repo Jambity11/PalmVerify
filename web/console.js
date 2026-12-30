@@ -239,11 +239,11 @@ $("open-debug").addEventListener("click", () => {
 });
 
 function renderSamples() {
-  const signature = JSON.stringify([state.task.id, state.samples.map(s=>s.id), state.busy]);
+  const signature = JSON.stringify([state.task.id, state.samples.map(s=>s.id), state.processing, state.retakes, state.busy]);
   if (signature === sampleSignature) return;
   sampleSignature = signature; $("samples").replaceChildren();
   for (let index=0;index<3;index++) {
-    const sample = state.samples[index];
+    const sample = state.samples.find(s => s.slot === index);
     const item = document.createElement("div"); item.className = "sample-item";
     if (sample) {
       const image = document.createElement("img"); image.src = sample.debug.roi; image.alt = `第 ${index+1} 张掌心 ROI`;
@@ -252,7 +252,8 @@ function renderSamples() {
     } else {
       const placeholder = document.createElement("span"); placeholder.className = "sample-placeholder";
       const number = document.createElement("strong"); number.textContent = `第 ${index + 1} 张`;
-      const label = document.createElement("span"); label.textContent = "待拍";
+      const label = document.createElement("span");
+      label.textContent = state.processing.includes(index) ? "处理中" : state.retakes[index] ? "需补拍" : "待拍";
       placeholder.append(number, label); item.append(placeholder);
     }
     $("samples").append(item);
@@ -274,7 +275,15 @@ function renderDebug(result) {
     const fill = document.createElement("div"); fill.className="score-fill"; fill.style.width=`${(candidate.score+1)*50}%`;
     const threshold = document.createElement("span"); threshold.className="threshold-line"; threshold.style.left=`${((result.threshold??state.threshold)+1)*50}%`;
     threshold.title=`阈值 ${scoreText(result.threshold??state.threshold)}`; track.append(fill, threshold);
-    row.append(label,track); $("top-candidates").append(row);
+    row.append(label,track);
+    if (candidate.sample_scores) {
+      const scores = document.createElement("p");
+      scores.className = "helper";
+      scores.textContent = candidate.sample_scores.map((value, i) =>
+        `第 ${i+1} 张 ${scoreText(value)}${candidate.best_sample === i+1 ? "（最高）" : ""}`).join("　");
+      row.append(scores);
+    }
+    $("top-candidates").append(row);
   }
   const scale = document.createElement("div"); scale.className="score-scale";
   if (result?.top_k?.length) {
@@ -318,7 +327,7 @@ function render(next) {
   $("enrollment-panel").hidden = !editing && !enrolling;
   $("enrollment-progress").hidden = editing || !enrolling;
   $("task-label").textContent = enrolling ? `${state.task.name} · ${handName(state.task.side)}` : "";
-  $("task-count").textContent = `已通过 ${state.samples.length} / 3 张${state.phone_connected ? "" : " · 等待手机连接"}`;
+  $("task-count").textContent = `已处理 ${state.samples.length} / 3 张${state.phone_connected ? "" : " · 等待手机连接"}`;
   $("new-person").disabled = state.busy || submitting;
   $("close-enrollment").disabled = submitting;
   $("send-task").disabled = state.busy || submitting;

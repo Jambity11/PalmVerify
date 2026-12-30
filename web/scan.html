@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b2049">
+  <meta name="theme-color" content="#f2f5fa">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PalmVerify">
@@ -11,10 +11,10 @@
   <link rel="manifest" href="/app.webmanifest">
   <link rel="icon" href="/assets/brand/palm-48.png" type="image/png" sizes="48x48">
   <link rel="apple-touch-icon" href="/assets/brand/palm-192.png">
-  <link rel="stylesheet" href="/assets/scan.css?v=surface-2">
+  <link rel="stylesheet" href="/assets/scan.css?v=home-1">
   <link rel="stylesheet" href="/assets/scan-people.css?v=surface-2">
   <script src="/assets/cache-reset.js?v=20261203-cleanup"></script>
-  <script type="module" src="/assets/scan.js?v=surface-2"></script>
+  <script type="module" src="/assets/scan.js?v=home-1"></script>
 </head>
 <body class="scanner">
   <main class="scanner-shell">
@@ -30,26 +30,61 @@
       </div>
       <span id="scan-connection" class="scan-connection" role="status">正在配对…</span>
       <div class="camera-actions">
-        <button id="open-people" type="button" aria-label="人员管理" aria-haspopup="dialog" disabled>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3.4 3.4 0 0 1 0 6.5M18 14.5q4 1 4 5"/></svg>
-          人员
-        </button>
         <button id="fullscreen" class="icon-button" type="button" aria-label="全屏取景" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
         </button>
-        <button id="camera-toggle" class="icon-button" type="button" aria-label="暂停相机" hidden>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.5 6v12m7-12v12" stroke-width="3.4"/></svg>
+        <button id="camera-toggle" class="icon-button" type="button" aria-label="关闭相机，返回首页" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
     </header>
 
-    <div id="camera-cover" class="camera-cover" aria-hidden="true">
-      <div class="palm-art"><img src="/assets/brand/palm-scan.webp" alt="" fetchpriority="high"></div>
+    <div id="camera-cover" class="mobile-home">
+      <section class="home-hero">
+        <img src="/assets/brand/palm-scan.webp" alt="" fetchpriority="high">
+        <h1>刷掌识别</h1>
+        <p>对准掌心，查找匹配的人员档案</p>
+        <button id="start-camera" type="button" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M3 12h18"/></svg>
+          <span id="start-label">开始识别</span>
+        </button>
+      </section>
+      <section id="phone-samples" aria-label="掌纹录入" hidden>
+        <div class="enroll-heading">
+          <h1>掌纹录入</h1>
+          <button id="home-cancel" type="button" disabled>取消录入</button>
+        </div>
+        <div class="enroll-person">
+          <strong id="enroll-name"></strong><span id="enroll-side"></span>
+          <span id="enroll-count"></span>
+        </div>
+        <ol id="phone-sample-list"></ol>
+        <p id="enroll-hint" role="status"></p>
+        <button id="take-next" type="button" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span id="next-label"></span>
+        </button>
+      </section>
+      <div class="home-tools">
+        <button type="button" id="home-enroll" aria-haspopup="dialog" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1m3-14v6m-3-3h6"/></svg>
+          <span>录入新人员<small>填写姓名，拍摄三张掌心照片</small></span>
+        </button>
+        <button type="button" id="open-people" aria-haspopup="dialog" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3.4 3.4 0 0 1 0 6.5M18 14.5q4 1 4 5"/></svg>
+          <span>人员管理<small>查看档案、补录另一只手或重录</small></span>
+        </button>
+      </div>
+      <section class="recent" aria-live="polite">
+        <div class="recent-heading"><h2>最近结果</h2><time id="recent-time"></time></div>
+        <div id="recent-result" class="result-card" hidden></div>
+        <div id="recent-empty"><img src="/assets/brand/palm-history.webp" alt="">暂无识别或录入记录</div>
+      </section>
     </div>
     <div class="scan-task">
       <div class="scan-heading"><h1 id="scan-task-label">刷掌识别</h1><span id="scan-side" hidden></span></div>
       <p id="scan-task-note" aria-live="polite" hidden></p>
-      <p class="camera-tip">掌心朝向镜头，手指自然张开</p>
+
     </div>
 
     <section id="phone-result" class="phone-result" aria-live="polite" hidden>
@@ -66,19 +101,16 @@
       </details>
       <div id="live-guide" class="scan-guide" hidden>
         <span id="scan-guide" role="status"></span>
-        <progress id="steady-progress" aria-label="手掌稳定进度" max="800" value="0" hidden></progress>
+        <progress id="steady-progress" aria-label="本张采集进度" max="650" value="0" hidden></progress>
       </div>
-      <section id="phone-samples" class="phone-samples" aria-label="已拍掌心照片" hidden>
-        <div class="sample-strip" id="phone-sample-list"></div>
-      </section>
-      <button id="start-camera" class="start-camera" type="button" disabled>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
-        <span id="start-label">开启相机</span>
-      </button>
-      <button id="capture-button" type="button" hidden disabled aria-describedby="scan-guide">
-        <span class="shutter-symbol" aria-hidden="true"></span>
-        <span id="capture-label">拍摄并识别</span>
-      </button>
+      <div class="scan-actions">
+        <button id="resume-auto" type="button" hidden>继续采集</button>
+        <button id="capture-button" type="button" hidden disabled aria-describedby="scan-guide">
+          <span class="shutter-symbol" aria-hidden="true"></span>
+          <span id="capture-label">拍摄并识别</span>
+        </button>
+        <button id="auto-mode" type="button" role="switch" aria-checked="true" hidden>自动识别</button>
+      </div>
     </div>
   </main>
   <dialog id="people-panel" aria-labelledby="people-title">
@@ -88,7 +120,7 @@
       </button>
       <h2 id="people-title" tabindex="-1">人员管理</h2>
       <span id="people-saving" role="status" hidden>正在同步…</span>
-      <button id="people-close" type="button" aria-label="返回取景">
+      <button id="people-close" type="button" aria-label="返回首页">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
     </header>
@@ -96,7 +128,7 @@
       <div id="ongoing" hidden>
         <strong id="ongoing-label"></strong>
         <div>
-          <button id="continue-enroll" type="button">继续拍摄</button>
+          <button id="continue-enroll" type="button">查看进度</button>
           <button id="cancel-enroll" type="button">取消录入</button>
         </div>
       </div>
@@ -131,7 +163,7 @@
             <label><input type="radio" name="side" value="right" required>右手</label>
           </div>
         </fieldset>
-        <p class="directory-hint">相机会在掌心稳定时自动拍摄。三张照片都通过后，档案将同步到电脑。</p>
+        <p class="directory-hint">用同一只手拍 3 张。每拍完一张会回到录入页，确认后再拍下一张。</p>
         <button class="primary-action" type="submit">开始录入</button>
       </form>
       <section id="person-detail" aria-label="掌纹管理" hidden></section>

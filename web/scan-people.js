@@ -1,4 +1,4 @@
-import { $, api, avatarNode, handName } from "./session.js?v=surface-2";
+import { $, api, avatarNode, handName } from "./session.js?v=shutter-1";
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -8,6 +8,7 @@ function element(tag, text, className) {
 }
 
 function handStatus(person, side) {
+  if (person.fused_sides?.includes(side)) return ["仅均值", "recorded"];
   if (person.sides.includes(side)) return ["已录入", "recorded"];
   if (person.outdated_sides?.includes(side)) return ["需重录", "outdated"];
   return ["待录入", ""];
@@ -27,11 +28,12 @@ async function squareAvatar(file) {
   return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .9));
 }
 
-export function setupDirectory({token, session, snapshot, pauseTracking, resumeTracking, startCamera}) {
+export function setupDirectory({token, session, snapshot}) {
   const panel = $("people-panel"), search = $("people-search"), form = $("person-create");
   const title = $("people-title"), error = $("people-error"), name = $("new-name");
   const pages = ["directory", "person-create", "person-detail", "people-confirm"];
   let page, people = [], selected, confirmAction, saving = false, loadId = 0, avatar, avatarId = 0;
+  let fromHome = false;
   const headers = () => ({"X-Scanner-Key": session().scannerKey, "X-Task-Id": snapshot().task.id});
   const portrait = person => {
     const node = avatarNode(person, token, "monogram", headers());
@@ -50,17 +52,17 @@ export function setupDirectory({token, session, snapshot, pauseTracking, resumeT
     error.textContent = "";
     title.textContent = heading;
     for (const other of pages) $(other).hidden = other !== page;
-    $("people-back").hidden = page === "directory";
+    $("people-back").hidden = page === "directory" || fromHome;
     panel.querySelector(".directory-body").scrollTop = 0;
     updateTask();
     title.focus();
   }
 
   function updateTask() {
-    const {task, samples, busy} = snapshot();
+    const {task, samples, processing, busy} = snapshot();
     $("ongoing").hidden = !enrolling() || page === "people-confirm";
     $("ongoing-label").textContent = enrolling()
-      ? `${task.name}（${handName(task.side)}）已采集 ${samples.length} / 3 张` : "";
+      ? `${task.name}（${handName(task.side)}）已处理 ${samples.length} / 3 张，处理中 ${processing.length} 张` : "";
     $("add-person").disabled = enrolling() || busy;
     $("cancel-enroll").disabled = busy;
     for (const button of $("person-detail").querySelectorAll("button")) button.disabled = enrolling() || busy;
@@ -124,6 +126,9 @@ export function setupDirectory({token, session, snapshot, pauseTracking, resumeT
     const target = $("person-detail"), profile = element("div", "", "profile-top");
     profile.append(portrait(person), element("strong", person.name));
     target.replaceChildren(profile);
+    if (person.fused_sides?.length) {
+      target.append(element("p", "标有「仅均值」的手仍可识别，重录后可逐张比对。", "directory-hint"));
+    }
     for (const side of ["left", "right"]) {
       const row = element("div", "", "hand-record"), label = element("strong", handName(side));
       const [status, style] = handStatus(person, side);
@@ -202,7 +207,6 @@ export function setupDirectory({token, session, snapshot, pauseTracking, resumeT
     if (!next) return;
     session().applyState(next);
     panel.close();
-    if (snapshot().task.id === next.task.id && enrolling()) startCamera();
   }
 
   function resetAvatar() {
@@ -251,31 +255,48 @@ export function setupDirectory({token, session, snapshot, pauseTracking, resumeT
     }
     begin({name: name.value.trim(), side: form.elements.side.value});
   };
-  $("add-person").onclick = () => {
+  function createPerson() {
     form.reset();
     name.setCustomValidity("");
     resetAvatar();
     show("person-create", "新增人员");
     name.focus();
-  };
-  $("cancel-enroll").onclick = () => confirm("取消录入", "将清空本次未保存的照片，已有档案保留。", "取消录入", async () => {
+  }
+  const cancelEnrollment = () => confirm("取消录入", "将清空本次未保存的照片，已有档案保留。", "取消录入", async () => {
     const next = await change("/api/studio/identify-mode", "POST");
-    if (next) { session().applyState(next); showList(); }
+    if (next) {
+      session().applyState(next);
+      if (fromHome) panel.close();
+      else showList();
+    }
   });
-  $("continue-enroll").onclick = () => { panel.close(); startCamera(); };
+  $("add-person").onclick = createPerson;
+  $("cancel-enroll").onclick = cancelEnrollment;
+  $("continue-enroll").onclick = () => panel.close();
   $("confirm-yes").onclick = () => confirmAction();
   $("people-back").onclick = $("confirm-no").onclick = () => {
     if (saving) return;
-    if (page === "people-confirm" && selected) detail(selected);
+    if (fromHome) dismiss();
+    else if (page === "people-confirm" && selected) detail(selected);
     else showList();
   };
   search.oninput = drawList;
   $("retry-people").onclick = load;
   $("open-people").onclick = () => {
-    pauseTracking();
+    fromHome = false;
     panel.showModal();
     showList();
     load();
+  };
+  $("home-enroll").onclick = () => {
+    fromHome = true;
+    panel.showModal();
+    createPerson();
+  };
+  $("home-cancel").onclick = () => {
+    fromHome = true;
+    panel.showModal();
+    cancelEnrollment();
   };
   function dismiss() {
     if (saving || panel.inert) return;
@@ -309,11 +330,13 @@ export function setupDirectory({token, session, snapshot, pauseTracking, resumeT
     $("directory-rows").replaceChildren();
     $("person-detail").replaceChildren();
     $("confirm-copy").textContent = $("ongoing-label").textContent = "";
-    resumeTracking();
   };
   return (previous, next) => {
     if (!panel.open) return;
-    if (!saving && previous?.task.id !== next.task.id) showList();
+    if (!saving && previous?.task.id !== next.task.id) {
+      if (fromHome) { panel.close(); return; }
+      showList();
+    }
     updateTask();
     if (!saving && previous?.people_revision !== next.people_revision) load();
   };

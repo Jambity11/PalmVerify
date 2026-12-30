@@ -212,10 +212,13 @@ function drawGallery(groups) {
   for (const group of groups) {
     const color = colors[group.color_index] || `hsl(${(group.color_index * 137.508) % 360} 65% 38%)`;
     const title = group.name + "（" + handName(group.side) + "）";
-    for (const photo of group.photos) {
-      points.append(marker("photo", photo.xy, title + " " + photo.name, color, group.person_id));
+    for (const [index, photo] of group.photos.entries()) {
+      const dot = marker("photo", photo.xy, title + " 第 " + (index + 1) + " 张", color, group.person_id);
+      dot.dataset.side = group.side;
+      dot.dataset.sample = String(index + 1);
+      points.append(dot);
     }
-    const star = marker("template", group.template, title + "模板", color, group.person_id);
+    const star = marker("template", group.template, title + "平均中心", color, group.person_id);
     star.dataset.side = group.side;
     star.dataset.hand = handName(group.side);
     templates.push(star);
@@ -246,13 +249,15 @@ function drawQuery(query) {
   points.querySelector(".pca-match-reference")?.classList.remove("pca-match-reference");
   if (!query) { $("pca-query").textContent = "等待识别照片"; return; }
   const matched = query.status === "matched";
-  const status = matched ? "匹配到 " + query.name + "（" + handName(query.side) + "）" :
+  const sample = query.best_sample ? "第 " + query.best_sample + " 张得分最高" : "";
+  const status = matched ? "匹配到 " + query.name + "（" + handName(query.side) + "）" + sample :
     query.status === "unknown" ? "未匹配" : "暂无可匹配模板";
   queryMark = marker("query-mark", query.xy, "本次查询，" + status, undefined, matched ? query.id : null);
   points.append(queryMark);
   if (matched) {
-    const reference = [...points.querySelectorAll(".pca-template")].find(element =>
-      element.dataset.person === query.id && element.dataset.side === query.side);
+    const reference = [...points.querySelectorAll(query.best_sample ? ".pca-photo" : ".pca-template")].find(element =>
+      element.dataset.person === query.id && element.dataset.side === query.side &&
+      (!query.best_sample || element.dataset.sample === String(query.best_sample)));
     reference?.classList.add("pca-match-reference");
   }
   const [x, y] = query.xy;
@@ -303,7 +308,7 @@ export async function refreshFeatureMap(token) {
     }
     const count = data.groups.reduce((sum, group) => sum + group.photos.length, 0);
     const peopleCount = new Set(data.groups.map(group => group.person_id)).size;
-    const totals = [[peopleCount, "人"], [data.groups.length, "个模板"], [count, "张照片"]];
+    const totals = [[peopleCount, "人"], [data.groups.length, "只手"], [count, "个样本"]];
     $("pca-count").replaceChildren(...totals.map(([value, unit]) => {
       const group = document.createElement("span"), number = document.createElement("strong");
       number.textContent = value;

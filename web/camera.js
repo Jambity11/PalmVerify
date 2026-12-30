@@ -37,7 +37,7 @@ export function palmGeometry(points, width, height) {
   return { center, half, corners, right, down, palmWidth, error };
 }
 
-export function drawPalmROI(canvas, geometry, ready) {
+export function drawPalmROI(canvas, geometry, ready, progress = 0) {
   const context = canvas.getContext("2d");
   context.clearRect(0, 0, canvas.width, canvas.height);
   if (!geometry?.corners) return;
@@ -63,6 +63,20 @@ export function drawPalmROI(canvas, geometry, ready) {
     context.lineTo(x + (nx - x) * .15, y + (ny - y) * .15);
   });
   context.stroke();
+  if (progress > 0) {
+    // Trace the rotated guide in the same coordinates as the camera preview.
+    const corners = geometry.corners, sides = progress * 4;
+    context.beginPath();
+    context.moveTo(...corners[0]);
+    for (let i = 0; i < 4 && i < sides; i++) {
+      const [x, y] = corners[i], [nx, ny] = corners[(i + 1) % 4];
+      const fraction = Math.min(1, sides - i);
+      context.lineTo(x + (nx - x) * fraction, y + (ny - y) * fraction);
+    }
+    context.strokeStyle = "#f5ffff";
+    context.lineWidth = width * 1.35;
+    context.stroke();
+  }
   context.restore();
 }
 
@@ -91,8 +105,8 @@ function pixelQuality(context) {
     brightness += gray[i];
   }
   brightness /= gray.length;
-  if (brightness < 45) return "把手移到光线更亮的位置";
-  if (brightness > 235) return "避开掌心上的强光";
+  if (brightness < 45) return {message: "把手移到光线更亮的位置"};
+  if (brightness > 235) return {message: "避开掌心上的强光"};
 
   let contrast = 0;
   for (let y = 1; y < size - 1; y++) {
@@ -102,13 +116,18 @@ function pixelQuality(context) {
       contrast += laplacian ** 2;
     }
   }
-  return contrast / ((size - 2) ** 2) < 14 ? "画面偏模糊，请稳住手掌" : "";
+  const sharpness = contrast / ((size - 2) ** 2);
+  if (sharpness < 14) return {message: "画面偏模糊，请稳住手掌"};
+  // Rank only valid frames. Clipping the sharpness gain limits the effect of noise.
+  const detail = Math.min(1, Math.log2(sharpness / 14) / 4);
+  const exposure = 1 - Math.abs(brightness - 140) / 95;
+  return {message: "", score: .7 * detail + .3 * exposure};
 }
 
-export async function captureFrame(canvas, video) {
+export function copyFrame(canvas, video) {
   const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-  canvas.width = Math.round(video.videoWidth * scale);
-  canvas.height = Math.round(video.videoHeight * scale);
+  const width = Math.round(video.videoWidth * scale), height = Math.round(video.videoHeight * scale);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", .91));
 }

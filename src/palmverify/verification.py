@@ -13,6 +13,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image, ImageDraw
 
+from palmverify.matching import sample_similarities
 from palmverify.storage import EnrollmentProjection, TemplateStore
 from palmverify.vision.deep_matcher import cosine_similarity
 from palmverify.vision.dfg_detector import DFG_CROP_VERSION
@@ -74,6 +75,19 @@ class PalmVerifier:
             if not -1 <= self.enrollment_threshold <= 1:
                 self.cropper.close()
                 raise ValueError("Invalid enrollment threshold.")
+        # An explicit threshold retains the original cosine policy.
+        self.matching = "mean_template"
+        matching = calibration.with_suffix(".matching.json")
+        if identify_threshold is None and matching.is_file():
+            policy = json.loads(matching.read_text(encoding="utf-8"))
+            fields = ("checkpoint_sha256", "landmarker_sha256", "crop_version", "manifest_sha256")
+            if (any(policy.get(k) != settings.get(k) for k in fields)
+                    or policy.get("method") != "max_sample_v1"
+                    or not -1 <= float(policy["threshold"]) <= 1):
+                self.cropper.close()
+                raise ValueError("Invalid identification policy or mismatched calibration.")
+            self.matching = policy["method"]
+            identify_threshold = float(policy["threshold"])
         if identify_threshold is None:
             legacy_demo = self.encoder.name == "mobilefacenet" and self.cropper.crop_version == DFG_CROP_VERSION
             default = DEMO_IDENTIFY_THRESHOLD if legacy_demo else self.threshold
@@ -86,18 +100,22 @@ class PalmVerifier:
             settings[key] for key in ("crop_version", "checkpoint_sha256", "landmarker_sha256")
         )
         self.store = TemplateStore(database)
-        self.lock = RLock()
+        # The detector and encoder are independent. Serialize calls to each model
+        # while allowing the next crop to overlap the previous embedding.
+        self.crop_lock = RLock()
+        self.encoder_lock = RLock()
 
     def close(self) -> None:
         self.cropper.close()
 
     def inspect(self, image: bytes) -> tuple[np.ndarray, dict]:
         """Return the feature and previews from the very same backend crop."""
-        with self.lock:
-            start = perf_counter()
-            original = decode_image(image)
+        start = perf_counter()
+        original = decode_image(image)
+        with self.crop_lock:
             roi, points, corners = self.cropper.crop_details(original)
             cropped = perf_counter()
+        with self.encoder_lock:
             feature = self.encoder.embed(self.encoder.from_image(roi).unsqueeze(0))[0]
             if not np.isfinite(feature).all() or np.linalg.norm(feature) < 1e-8:
                 raise CaptureError("掌纹特征无效，请重新拍摄。")
@@ -141,10 +159,13 @@ class PalmVerifier:
         account = person_id or uuid4().hex
         if not self.store.save_person_hand(
             account, None if person_id else name, avatar, side, self.version, template, replace,
-            projection=projection,
+            projection=projection, samples=np.stack(features) if self.matching == "max_sample_v1" else None,
         ):
             raise TemplateExists("该人物已录入这只手，或档案已不可用。请选择另一只手。")
         return account
+
+    def people(self) -> list[dict]:
+        return self.store.people(self.version, flag_fused=self.matching == "max_sample_v1")
 
     def identify(self, image: bytes) -> dict:
         start = perf_counter()
@@ -153,10 +174,17 @@ class PalmVerifier:
         return {**result, "debug": debug, "server_ms": round((perf_counter() - start) * 1000, 1)}
 
     def identify_feature(self, query: np.ndarray) -> dict:
-        candidates = self.store.person_templates(self.version)
+        multi = self.matching == "max_sample_v1"
+        candidates = self.store.person_templates(self.version, with_samples=multi)
+        result = {"threshold": self.identify_threshold, "matching": self.matching, "top_k": []}
         if not candidates:
-            return {"status": "empty", "threshold": self.identify_threshold, "top_k": []}
-        scores = cosine_similarity(np.stack([candidate[4] for candidate in candidates]), query)
+            return {"status": "empty", **result}
+        # Historical fused-only templates remain usable under the same, stricter cutoff.
+        vectors = [np.atleast_2d(c[4]) for c in candidates]
+        lengths = [len(v) for v in vectors]
+        starts = np.cumsum([0] + lengths[:-1])
+        similarities = sample_similarities(query[None, :], np.concatenate(vectors))[0]
+        scores = np.maximum.reduceat(similarities, starts)
         if not np.isfinite(scores).all():
             raise CaptureError("相似度计算异常，请检查掌纹模板。")
         ranked = []
@@ -166,11 +194,17 @@ class PalmVerifier:
             if person_id in seen:
                 continue
             seen.add(person_id)
-            ranked.append({"id": person_id, "name": name, "has_avatar": has_avatar,
-                           "side": side, "score": float(scores[index])})
+            candidate = {"id": person_id, "name": name, "has_avatar": has_avatar,
+                         "side": side, "score": float(scores[index]), "sample_count": lengths[index]}
+            if lengths[index] == PERSON_SAMPLE_COUNT:
+                # Keep enrollment order, shared with the three points on the PCA chart.
+                start = starts[index]
+                shots = similarities[start:start + PERSON_SAMPLE_COUNT]
+                candidate.update(sample_scores=shots.tolist(), best_sample=int(np.argmax(shots)) + 1)
+            ranked.append(candidate)
             if len(ranked) == 3:
                 break
-        result = {"threshold": self.identify_threshold, "top_k": ranked, "score": ranked[0]["score"]}
+        result.update(top_k=ranked, score=ranked[0]["score"])
         if ranked[0]["score"] < self.identify_threshold:
             return {"status": "unknown", **result}
         return {"status": "matched", **result, **ranked[0]}

@@ -4,6 +4,7 @@ import asyncio
 from collections import deque
 from datetime import datetime, timezone
 from io import BytesIO
+from itertools import combinations
 from secrets import compare_digest, token_urlsafe
 from time import perf_counter
 from typing import Annotated, Literal
@@ -11,7 +12,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from palmverify.projection import PalmProjection
@@ -40,7 +41,7 @@ def phone_result(result: dict | None) -> dict | None:
         return None
     return {key: result[key] for key in (
         "capture_id", "timestamp", "status", "message", "count", "id", "name",
-        "has_avatar", "side", "score",
+        "has_avatar", "side", "score", "slot",
     ) if key in result}
 
 
@@ -57,6 +58,8 @@ class Studio:
         self.sequence = 0
         self.task = {"id": uuid4().hex, "mode": "identify"}
         self.samples: list[dict] = []
+        self.processing: dict[int, str] = {}
+        self.retakes: dict[int, str] = {}
         self.avatar = None
         self.busy = None
         self.latest = None
@@ -105,7 +108,10 @@ class Studio:
         snapshot = {
             "sequence": self.sequence, "busy": self.busy is not None,
             "phone_connected": self.phone_id() is not None,
-            "samples": [{"id": s["id"], "debug": {"roi": s["debug"]["roi"]}} for s in self.samples],
+            "processing": sorted(self.processing),
+            "retakes": self.retakes.copy(),
+            "samples": [{"id": s["id"], "slot": s["slot"], "debug": {"roi": s["debug"]["roi"]}}
+                        for s in self.samples],
         }
         if not controller:
             return {
@@ -122,8 +128,9 @@ class Studio:
             "tunnel": self.tunnel if self.public_url == self.managed_url else {
                 "status": "manual", "message": "已切换为手动入口，请确认对应通道已运行。",
             },
-            "latest": self.latest, "people": self.verifier.store.people(self.verifier.version),
-            "threshold": self.verifier.identify_threshold, "model": self.verifier.encoder.name,
+            "latest": self.latest, "people": self.verifier.people(),
+            "threshold": self.verifier.identify_threshold, "matching": self.verifier.matching,
+            "model": self.verifier.encoder.name,
             "history": list(self.recognition_history),
         }
 
@@ -146,9 +153,30 @@ class Studio:
         await asyncio.gather(*(self.send(socket, controller_packet if role == "controller" else packet)
                                for socket, (role, _, _) in list(self.peers.items())))
 
+    def reset_samples(self):
+        self.samples = []
+        self.processing.clear()
+        self.retakes.clear()
+
+    def retain_consistent_pair(self):
+        # Check in capture order, even when a slower request finished last.
+        keep = self.samples[:1]
+        for first, second in combinations(self.samples, 2):
+            try:
+                self.verifier.check_sample(second["feature"], [first["feature"]])
+            except SampleRejected:
+                continue
+            keep = [first, second]
+            break
+        kept_slots = {s["slot"] for s in keep}
+        for sample in self.samples:
+            if sample["slot"] not in kept_slots:
+                self.retakes[sample["slot"]] = "掌纹差异较大，请用同一只手补拍。"
+        self.samples = keep
+
     def identify_mode(self):
         self.task = {"id": uuid4().hex, "mode": "identify"}
-        self.samples = []
+        self.reset_samples()
         self.avatar = None
         self.latest = None
         self.projected_capture = None
@@ -204,7 +232,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         query = None
         if result and projected and result["capture_id"] == projected[0]:
             query = {key: result[key] for key in (
-                "capture_id", "status", "id", "name", "side", "score", "threshold",
+                "capture_id", "status", "id", "name", "side", "score", "threshold", "best_sample",
             ) if key in result}
             query["xy"] = projected[1]
         return {
@@ -332,7 +360,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             role = studio.require_manager(request, change=True)
             name = name.strip()
             if person_id:
-                person = next((p for p in studio.verifier.store.people(studio.verifier.version) if p["id"] == person_id), None)
+                person = next((p for p in studio.verifier.people() if p["id"] == person_id), None)
                 if person is None:
                     raise HTTPException(404, "人物档案已删除，请刷新列表。")
                 name = person["name"]
@@ -346,10 +374,10 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 raise HTTPException(422, str(exc)) from exc
             studio.task = {"id": uuid4().hex, "mode": "enroll", "name": name,
                            "person_id": person_id, "side": side, "replace": replace}
-            studio.samples = []
+            studio.reset_samples()
             studio.latest = None
             studio.projected_capture = None
-            studio.notice = "采集任务已下发，请在手机上稳住手掌，等待自动拍摄。"
+            studio.notice = "采集任务已下发，请对准掌心，在手机上点快门拍摄三张。"
             await studio.publish()
         return studio.state(controller=role == "controller")
 
@@ -383,6 +411,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     async def capture(
         request: Request, photo: Annotated[UploadFile, File()],
         task_id: Annotated[str, Form()], client_id: Annotated[str, Form()],
+        slot: Annotated[int | None, Form(ge=0, le=2)] = None,
     ):
         studio.require(request, "phone")
         image = read_photo(photo, 4 * 1024 * 1024)
@@ -395,9 +424,21 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 raise HTTPException(409, "采集任务已更新，请按手机上的新提示拍摄。")
             if studio.busy:
                 raise HTTPException(409, "正在处理上一张照片，请稍候。")
-            studio.busy = capture_id
             task = studio.task.copy()
+            if task["mode"] == "enroll":
+                taken = set(studio.processing) | {s["slot"] for s in studio.samples}
+                if slot is None:  # Older clients submit one photo at a time.
+                    slot = next((i for i in range(3) if i not in taken), None)
+                if slot is None or slot in taken:
+                    raise HTTPException(409, "这张照片已提交，请查看当前采集进度。")
+                studio.processing[slot] = capture_id
+                studio.retakes.pop(slot, None)
+            else:
+                if slot is not None:
+                    raise HTTPException(409, "录入已结束。")
+                studio.busy = capture_id
             studio.notice = "正在处理手机拍摄的照片…"
+        failure = None
         try:
             await studio.publish()
             start = perf_counter()
@@ -406,21 +447,27 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                 if task_id != studio.task["id"]:
                     raise HTTPException(409, "任务已切换，这张照片已结束处理，请重新拍摄。")
                 if task["mode"] == "enroll":
-                    studio.verifier.check_sample(feature, [s["feature"] for s in studio.samples])
-                    sample = {"id": capture_id, "feature": feature, "debug": debug}
+                    studio.processing.pop(slot)
+                    sample = {"id": capture_id, "slot": slot, "feature": feature, "debug": debug}
                     studio.samples.append(sample)
-                    result = {"status": "sample", "name": task["name"], "side": task["side"],
+                    studio.samples.sort(key=lambda item: item["slot"])
+                    result = {"status": "sample", "slot": slot, "name": task["name"], "side": task["side"],
                               "count": len(studio.samples)}
                     if len(studio.samples) == 3:
                         try:
-                            features = [sample["feature"] for sample in studio.samples]
+                            features = [item["feature"] for item in studio.samples]
                             projection = studio.projection.project_enrollment(features) if studio.projection else None
                             person_id = studio.verifier.save_person_features(
                                 task["person_id"], task["name"], studio.avatar, task["side"], features,
                                 task["replace"], projection=projection,
                             )
+                        except SampleRejected:
+                            # A delayed first photo may be the outlier. Keep a mutually
+                            # consistent pair, regardless of network completion order.
+                            studio.retain_consistent_pair()
+                            raise
                         except Exception:
-                            studio.samples.pop()
+                            studio.samples = [s for s in studio.samples if s["id"] != capture_id]
                             raise
                         result.update(status="enrolled", id=person_id,
                                       has_avatar=studio.verifier.store.avatar(person_id) is not None)
@@ -428,13 +475,13 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                         studio.identify_mode()
                         studio.notice = f"{task['name']}录入完成，已回到刷掌识别。"
                     else:
-                        studio.notice = f"已采集 {len(studio.samples)} / 3 张，换一个小角度继续拍摄。"
+                        studio.notice = f"已提取 {len(studio.samples)} / 3 张掌纹特征。"
                 else:
                     result = await run_in_threadpool(studio.verifier.identify_feature, feature)
                     if studio.projection is not None:
                         point = studio.projection.project(feature)
                         studio.projected_capture = (capture_id, point) if point is not None else None
-                    studio.notice = "识别完成，可以继续拍摄。"
+                    studio.notice = "识别完成，移开手掌后可再次自动识别。"
                 result.update(
                     capture_id=capture_id, debug=debug,
                     server_ms=round((perf_counter() - start) * 1000, 1),
@@ -448,20 +495,26 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         except (CaptureError, SampleRejected, TemplateExists) as exc:
             async with studio.lock:
                 if task_id == studio.task["id"]:
+                    if slot is not None and not isinstance(exc, SampleRejected):
+                        studio.retakes[slot] = str(exc)
                     studio.notice = str(exc)
                     studio.latest = {
                         "status": "retry", "message": str(exc), "capture_id": capture_id,
                         "server_ms": round((perf_counter() - start) * 1000, 1),
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                     }
-            raise HTTPException(422, str(exc)) from exc
+            failure = str(exc)
         finally:
             async with studio.lock:
                 if studio.busy == capture_id:
                     studio.busy = None
+                if slot is not None and studio.processing.get(slot) == capture_id:
+                    del studio.processing[slot]
             await studio.publish()
         # HTTP and WebSocket can arrive in either order. Both carry a revision.
         studio.require(request, "phone")
+        if failure is not None:
+            return JSONResponse({"detail": failure, "state": studio.state()}, status_code=422)
         return {**phone_result(result), "state": studio.state()}
 
     @app.delete("/api/people/{person_id}")

@@ -76,7 +76,7 @@ export function FeatureMap({ token, revision, selection, onSelect, onColors }: {
         {hint && <div className="plot-hint">{hint}</div>}
       </div>
       <div className="plot-footer">
-        <div className="pca-symbols"><span><i />照片</span><span><Star />模板</span><span><Diamond />本次查询</span></div>
+        <div className="pca-symbols"><span><i />录入样本</span><span><Star />平均中心</span><span><Diamond />本次查询</span></div>
         <div className="pca-axes"><span id="pca-pc1" /><span id="pca-pc2" /></div>
         <p id="pca-query" className="sr-only" aria-live="polite" /><p id="pca-instructions" className="sr-only">滚轮缩放，拖动平移，选择数据点定位人员。</p>
       </div>
