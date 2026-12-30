@@ -1,15 +1,14 @@
 # PalmVerify · 手机掌纹识别系统
 
-计算机视觉课程项目（[课程要求](https://cslinzhang.github.io/home/CV/Projects/palmprint.htm)）。电脑显示配对二维码并管理人员，手机负责实时取景和拍摄，Python 后端完成掌心裁剪与掌纹识别。
+用手机拍摄掌心，电脑完成掌纹识别。已录入的手掌通过匹配后，手机和电脑会同时显示姓名与手别。相似度低于阈值时，系统提示未匹配。
 
-**当前主流程：手机照片 → DFG 关键点定位 → 224×224 掌心 ROI → `MobileNetV2-GDC (14×14)` 特征 → 已录入模板匹配。** 手机取景提示使用本地 MediaPipe Web，后端使用自训 DFG 独立裁剪。
+[快速启动](#快速启动) · [手机配对](docs/phone-console.md) · [算法流程](docs/architecture.md#视觉流程) · [训练与评估](docs/experiment-report.md) · [匹配实验](docs/matching-study.md) · [全部文档](docs/README.md)
 
-## 当前进度
+![PalmVerify 电脑工作台与手机首页](docs/assets/workbench-and-phone.png)
 
-- 电脑工作台与手机扫码页均支持人员管理和三张照片录入，电脑端同步展示识别结果与 PCA 特征分布。详见[手机管理人员](docs/phone-console.md#手机管理人员)。
-- DFG 定位模型、当前正式特征模型 **`MobileNetV2-GDC (14×14)`（ImageNet 预训练 + 跨光照强增强）**、历史基线 `MobileFaceNet` 及配套报告均已入库，普通 Git 克隆会一并取得。
-- 在华为官方 ROI 的 40 手开集测试中，已登记者 392/400 次认对且通过，未登记者 0/400 次被误认。用 1,600 张华为原图跑 DFG 有 30 张裁剪失败，成功裁剪后的配对准确率为 97.58%。详见[汇报提纲](docs/presentation-guide.md)和[实验报告](docs/experiment-report.md)。
-- 当前待办：用新正式模型完成真机录入、本人识别与陌生人识别实测联调，并视需要以 120 人全量原图升级定位器。
+**录入**　电脑或手机新建档案，选定左手或右手。手机分三次点快门，每拍完一张就能返回清单拍下一张。后台并行处理上传和特征提取，三张通过同手检查后保存。
+
+**识别**　手机点「开始识别」，对准掌心。手机上的 MediaPipe 负责取景提示，电脑用自训 DFG 模型独立定位并裁出 224×224 的掌心区域。MobileNetV2-GDC 提取 512 维特征，系统逐张比对已录入的三份模板，按最高分和识别阈值判断身份。
 
 ## 快速启动
 
@@ -22,7 +21,7 @@
 在 PowerShell 中运行。uv 根据 [`.python-version`](.python-version) 选择 Python，按 [`uv.lock`](uv.lock) 在项目内创建 `.venv` 并安装依赖。
 
 ```powershell
-uv sync
+uv sync --locked
 uv run python -m experiments.download_landmarker
 ```
 
@@ -56,9 +55,20 @@ uv 直接执行下表命令。Miniconda 每次新开终端先执行 `conda activ
 2. 按[双端使用与配对](docs/phone-console.md#域名与隧道配置教程)准备 Cloudflare Named Tunnel，将 `cloudflared.exe` 放到 `artifacts/tools/`，填写自己的 `public_url` 和 `tunnel_name`。
 3. 核对本地配置的 `checkpoint`、`detector`、`calibration` 与示例一致，按表中「手机扫码」一行启动。手机用独立 Chrome 或 Safari 扫描当前识别区的二维码，也可在顶部「设备连接」中打开二维码。后端重启后重新扫码。
 
-已录入人员及掌纹模板保存在本地 SQLite 中。详细操作见[录入与识别](docs/phone-console.md#录入与识别)。
+首次启动时人员库为空，图中为演示数据。人员信息和掌纹模板保存在电脑本地的 SQLite 数据库中。详细操作见[录入与识别](docs/phone-console.md#录入与识别)。
 
-启动器和 API 默认从配套报告读取一对多识别阈值（约 0.431）。旧版 `demo.json` 请按[升级说明](docs/phone-console.md#一键启动)更新权重和报告路径，移除旧的 `identify_threshold`。旧档案保留，切换模型后需要重新录入掌纹。详见[阈值依据](docs/data-and-evaluation.md#实时识别)。
+启动器和 API 默认读取 `capture_report.matching.json`，从验证集标定报告读取三模板识别阈值。同版模型的既有融合模板仍可用，重录后启用逐张匹配。旧版 `demo.json` 请按[升级说明](docs/phone-console.md#一键启动)更新权重和报告路径，移除旧的 `identify_threshold`。旧档案保留，切换模型后需要重新录入掌纹。详见[阈值依据](docs/data-and-evaluation.md#实时识别)。
+
+## 实验结果
+
+在 MPD 2.0 上按人员划分训练集、验证集和测试集，分别为 120、40 和 40 人。下表的两组实验各登记 40 只手。本人通过要求姓名、手别均正确且分数达到阈值。
+
+| 测试条件 | 本人正确通过 | 未登记者被误认 |
+| --- | ---: | ---: |
+| [华为官方 ROI，平均模板](docs/experiment-report.md) | 392 / 400（98.00%） | 0 / 400（0.00%） |
+| [原图经 DFG 裁剪，三模板逐张匹配](docs/matching-study.md) | 763 / 800（95.38%） | 12 / 800（1.50%） |
+
+第二组用华为照片录入，用华为和小米照片查询。未登记的 800 次尝试包含 60 次裁剪失败，按成功裁剪的 740 次统计，误认率为 1.62%。两组的输入和查询范围不同。应用选型参考了测试结果，还需用新参与者做独立验证。
 
 ## 仓库怎么读
 

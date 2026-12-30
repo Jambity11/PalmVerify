@@ -75,4 +75,4 @@ python -s -m experiments.run_pipeline --device cuda --roi-dir "MPDv2/generations
 
 将本地 `demo.json` 的 `checkpoint`、`detector`、`calibration` 指向本次实验的对应文件。识别阈值按独立验证结果设置。重新启动后，为新模型版本重新录入人员；操作见[双端使用与配对](phone-console.md)。
 
-当前应用从正式原图报告读取约 0.431 的识别阈值。新特征或裁剪配置在自己的验证集重新选择阈值，记录本人通过与陌生人误认表现。
+应用的 M1 识别阈值来自[三模板实验](matching-study.md)。复训后需单独生成对应权重的匹配报告。新特征或裁剪配置在自己的验证集重新选择阈值，记录本人通过与陌生人误认表现。

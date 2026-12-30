@@ -30,7 +30,7 @@
 | 验证 | 40 | 3,200 | 640 |
 | 测试 | 40 | 3,200 | 876 |
 
-- **定位模型**：输入原图，用 MAT 中的参照点训练 DFG，输出指缝和掌心参照点，再由几何规则裁剪 ROI。
+- **定位模型**：输入原图，按 MAT 的 `slots` 取两对标注点，分别求中点，再加上掌心参照点，构成 DFG 的三个训练目标。推理时由预测的三个点确定裁剪方向与区域。详见[定位训练代码](../experiments/train_detector.py)。
 - **特征模型**：输入官方 ROI，按“人物编号 + 左右手”区分训练身份，使用 MobileNetV2-GDC + ArcFace。正式训练加入镜像身份，扩充到 480 个训练类别、19,200 个训练条目。
 - **验证集**：选最佳轮次、裁剪设置及匹配阈值。
 - **测试集**：固定规则后报告最终成绩。
@@ -68,7 +68,7 @@ LBP 基线测试 FAR 34.58%、FRR 35.96%。一代 MobileFaceNet 测试 FAR 1.30%
 
 ## 三张照片的录入检查
 
-录入用三张照片之间最低的两两余弦相似度判断一致性。第二张先与第一张比较，第三张再与前两张分别比较。全部通过后才取平均并归一化。左右手标签来自录入时的选择，拍摄时请核对手别。
+录入用三张照片之间最低的两两余弦相似度判断一致性。三张特征收齐后检查三对分数。全部通过时保存三份独立特征和归一化平均向量。有冲突时优先保留相符的一对，引导用户补拍，三对都冲突时只保留第一张。左右手标签来自录入时的选择，拍摄时请核对手别。
 
 运行 `uv run python -m experiments.evaluate_enrollment` 可复现实验，输出到 `artifacts/runs/mv2gdc-integration/enrollment.json`。本轮使用第 1 批华为照片，模拟手机最长边 1280 像素、JPEG 质量 91，经 DFG 裁剪和 MobileNetV2-GDC 提取特征。沿用按人划分的验证集和测试集。验证集有 16 只手、160 张照片，测试集有 22 只手、220 张照片，均成功裁剪。
 
@@ -85,13 +85,15 @@ LBP 基线测试 FAR 34.58%、FRR 35.96%。一代 MobileFaceNet 测试 FAR 1.30%
 
 ## 实时识别
 
-应用每只手用三张照片的融合特征作为模板，单张查询搜索当前模型版本下的人员库，Top-3 按人物聚合。线上陌生人判定使用独立识别阈值。
+应用默认按手取三张录入照片的最高余弦相似度，Top-3 按人物聚合。配套 `capture_report.matching.json` 记录在 DFG 原图验证集上标定的识别阈值。主实验在 40 手图库上测试，华为录入、双机型查询，正确通过 763/800，已登记错认 0/800，未登记误认 12/800。选择过程、失误和补充实验见[匹配与拒识实验](matching-study.md)。
+
+### 官方 ROI 平均模板基准
 
 在 40 手开集 1:N 评估（20 人 40 手入库，另 20 人作陌生人，各查 400 次）下：
 - **当前正式模型 `MobileNetV2-GDC (14×14)`（预训练 + 强增强）**：验证集 `2% FAR` 阈值 **`0.431`** 在测试集实现 **本人通过率 `98.00%`（392/400）、陌生人误认 `0.00%`（0/400）**；验证集 `1% FAR` 严格阈值 **`0.447`** 在测试集实现 **`97.25%` 通过率、零误认**。完整基准见 `artifacts/mobilenetv2_gdc/extended_benchmark.json`。
 - **一代基线 `MobileFaceNet`**：测试闭集首名正确率 100%；验证集 `1% FAR` 阈值约 `0.591`，测试已登记者通过率 `78.5%`、陌生人误认 `0` 次（见 `artifacts/mobilefacenet/extended_benchmark.json`）。
 
-一键启动器和直接启动 API 均从正式 `capture_report.json` 读取 `identify_threshold`。数值来自 `extended_benchmark.json` 的 `open_set_1n_validation.operating_points.imp_far_2pct.threshold`。显式设置 `demo.json` 中的 `identify_threshold` 或 API 命令行的 `--identify-threshold` 可覆盖它。上述一对多基准使用华为官方 ROI，应用使用 DFG 自动裁剪，部署后还需记录真机结果。
+缺少多模板报告时，一键启动器和直接启动 API 均从正式 `capture_report.json` 读取 `identify_threshold`。数值来自 `extended_benchmark.json` 的 `open_set_1n_validation.operating_points.imp_far_2pct.threshold`。显式设置 `demo.json` 中的 `identify_threshold` 或 API 命令行的 `--identify-threshold` 会使用平均模板并覆盖其阈值。上述一对多基准使用华为官方 ROI，应用使用 DFG 自动裁剪，部署后还需记录真机结果。
 
 正式一对多评估分开登记与查询照片，保留未登记人员，并在独立验证集选阈值。新实验在相同协议下记录本人正确识别并通过率、陌生人误认率和处理耗时。完整扩展数据见 `artifacts/mobilenetv2_gdc/extended_benchmark.json`。
 
@@ -104,12 +106,12 @@ LBP 基线测试 FAR 34.58%、FRR 35.96%。一代 MobileFaceNet 测试 FAR 1.30%
 | 一代，0.430 | 80/100 | 80/100 | 177/200 | 160/200 | 40 | 0 |
 | Exp 2，约 0.431 | 89/100 | 87/100 | 194/200 | 176/200 | 24 | 0 |
 
-Exp 2 下，026 从 0/20 提升到 14/20，054 从 0/20 提升到 2/20。其余 8 人各通过 20/20。改用逐张取最高分可通过 181/200，增加 5 次。该规则会改变最高分的分布，需要独立标定并考察未登记者。应用继续采用三张平均融合。
+Exp 2 下，026 从 0/20 提升到 14/20，054 从 0/20 提升到 2/20。其余 8 人各通过 20/20。在旧阈值下逐张取最高分可通过 181/200。用新标定的识别阈值回放同一批逐张分数，正确通过 179/200，错认 0 次。
 
 本机已将十组原始录入照用 Exp 2 重新提取特征。使用新库和对应清单复现回放的命令如下。
 
 ```powershell
-uv run python -m experiments.compare_demo_matching --config demo.json --enrollment artifacts/runs/mv2gdc-integration/mpd-demo-10.json --report artifacts/runs/mv2gdc-integration/matching.json
+uv run python -m experiments.compare_demo_matching --config demo.json --enrollment artifacts/runs/mv2gdc-integration/mpd-demo-10.json --report artifacts/runs/open-set-v1/demo-replay.json
 ```
 
 #### 一代模型的历史排查记录
@@ -118,7 +120,7 @@ uv run python -m experiments.compare_demo_matching --config demo.json --enrollme
 
 当时通过 `experiments.compare_demo_matching` 将逐张结果及汇总写入 `artifacts/runs/template-fusion-mpd10/report.json`。两种策略采用相同的演示阈值，并同时报告不使用阈值的首名正确数。移除查询者模板的对照衡量这组照片与其他九人的误匹配倾向，真实陌生人误认率仍需独立受试者评估。
 
-一代模型回放的 200 张照片均成功提取特征。在演示阈值 `0.43` 下，两种方法认对且放行的是同样的 160 张，另 40 张均未匹配，均无错认。首名正确数为平均融合 177 张、逐张取最高分 181 张。未通过的 40 张集中于 MPD 026 和 MPD 054。应用默认仍用平均融合。
+一代模型回放的 200 张照片均成功提取特征。在演示阈值 `0.43` 下，两种方法认对且放行的是同样的 160 张，另 40 张均未匹配，均无错认。首名正确数为平均融合 177 张、逐张取最高分 181 张。未通过的 40 张集中于 MPD 026 和 MPD 054。这组历史回放使用一代模型，当时的默认策略为平均融合。
 
 回放同一批平均融合分数时，若误用配对阈值 `0.233152`，则认对且放行 175 张，错认 20 张，拒识 5 张。这里的查询全部来自已登记人员，错认指将已登记人员识别成另一人。
 
