@@ -1,8 +1,11 @@
 import { api, syncSession } from '../../session.js'
 
 export type Side = 'left' | 'right'
-export type Person = { id: string; name: string; has_avatar: boolean; sides: Side[]; outdated_sides?: Side[] }
-export type Candidate = { id: string; name: string; side: Side; score: number }
+export type Person = { id: string; name: string; has_avatar: boolean; sides: Side[]; outdated_sides?: Side[]; fused_sides?: Side[] }
+export type Candidate = {
+  id: string; name: string; side: Side; score: number
+  sample_count?: number; sample_scores?: number[]; best_sample?: number
+}
 export type Debug = { original: string; roi: string; crop_ms: number; embedding_ms: number }
 export type Result = {
   capture_id: string
@@ -13,6 +16,7 @@ export type Result = {
   side?: Side
   has_avatar?: boolean
   score?: number
+  matching?: string
   threshold?: number
   server_ms?: number
   message?: string
@@ -30,8 +34,11 @@ export type Snapshot = {
   busy: boolean
   notice: string
   model: string
+  matching: string
   threshold: number
-  samples: { id: string; debug: Pick<Debug, 'roi'> }[]
+  samples: { id: string; slot: number; debug: Pick<Debug, 'roi'> }[]
+  processing: number[]
+  retakes: Record<number, string>
   latest: Result | null
   people: Person[]
   history: Pick<Result, 'capture_id' | 'timestamp' | 'status' | 'name' | 'side' | 'score'>[]

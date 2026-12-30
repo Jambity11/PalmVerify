@@ -1,0 +1,22 @@
+{
+  "manifest_sha256": "a180c6bab27b1e062fe6c55b71a282ca4b1ba66af8f6e7bb9f58ac7cf9c4d464",
+  "checkpoint_sha256": "a78d0bbf2702e3f67559eca29f5e8c9b06f12c0b0b58da30876670311a99c25d",
+  "landmarker_sha256": "44035a0fa803ff0bf232500969709ba0900bb2635be6a4380c6033329a961c3b",
+  "crop_version": "dfg-detector-v1",
+  "method": "max_sample_v1",
+  "threshold": 0.4488181620836258,
+  "validation": {
+    "known": 800,
+    "unknown": 800,
+    "crop_fail_known": 0,
+    "crop_fail_unknown": 21,
+    "rank1": 788,
+    "hits": 695,
+    "wrong": 0,
+    "missed": 105,
+    "false_accepts": 15,
+    "dir": 0.86875,
+    "far": 0.01875
+  },
+  "source": "docs/matching-study.md"
+}

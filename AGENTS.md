@@ -13,9 +13,9 @@
 
 ## 当前基准
 
-- 后端正式组合为 `artifacts/dfg_detector.pt` + `artifacts/mobilenetv2_gdc/best.pt`，配套标定报告为 `artifacts/mobilenetv2_gdc/capture_report.json` 和 `capture_report.enrollment.json`。
+- 后端正式组合为 `artifacts/dfg_detector.pt` + `artifacts/mobilenetv2_gdc/best.pt`，配套标定报告为 `artifacts/mobilenetv2_gdc/capture_report.json`、`capture_report.enrollment.json` 和 `capture_report.matching.json`。
 - 手机实时引导使用本地 MediaPipe Web，后端独立执行 DFG 裁剪；调试展示以后端实际 ROI 为准。
-- 两个模型已完成训练并入库，下一步是新模型下的手机实际录入与识别联调。项目导读记录当前进度，实验报告记录已完成的离线成绩。
+- 模型和配套报告已入库。应用默认保留每只手的三份特征，逐张比较取最高分。评估改动前先看[匹配与拒识实验](docs/matching-study.md)，区分历史平均模板与当前方案。
 
 ## 工作约定
 

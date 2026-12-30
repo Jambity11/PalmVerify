@@ -1,6 +1,6 @@
-import { $, api, handName, resultCard, syncSession } from "./session.js?v=surface-2";
-import { setupDirectory } from "./scan-people.js?v=surface-2";
-import { captureFrame, createTracker, drawPalmROI, palmGeometry, roiQuality } from "./camera.js?v=full-frame-1";
+import { $, api, enrollmentPose, handName, resultCard, syncSession } from "./session.js?v=shutter-1";
+import { setupDirectory } from "./scan-people.js?v=home-1";
+import { copyFrame, createTracker, drawPalmROI, palmGeometry, roiQuality } from "./camera.js?v=auto-1";
 
 const params = new URLSearchParams(location.hash.slice(1));
 const suppliedToken = params.get("pair");
@@ -18,21 +18,36 @@ const trackingContext = trackingFrame.getContext("2d");
 quality.width = quality.height = 64;
 const qualityContext = quality.getContext("2d", {willReadFrequently:true});
 let state, sync, connected = false, stream, tracker, animation, cameraAttempt = 0;
-let videoTime = -1, processedAt = 0, qualityAt = 0, ready = false, capturing = false;
-let trackingTimestamp = 0;
+let videoTime = -1, processedAt = 0, ready = false, capturing = false;
+let trackingTimestamp = 0, trackerExpiry;
+let cameraSlot, opening = false, pendingStream;
+let lastResultId;
 let paddedTracking = false, missedFrames = 0;
 let feedbackTimer;
 let renderedResult, sampleSignature;
-let stablePalm, lastAutoPose, handAwaySince, pendingUpload, removingSample = false;
+let stablePalm, pendingUpload, removingSample = false;
+let autoIdentify = true, waitForRelease = false, handAwaySince = null;
+let nextCaptureAt = 0, failures = 0;
+const slots = [0, 1, 2];
+const uploads = new Map();
+const releaseDuration = 650, maxFailures = 2;
 const steadyProgress = $("steady-progress"), steadyDuration = steadyProgress.max;
 const stabilityLimits = {distance: .12, scale: .13, angle: 10};
-const newPoseLimits = {distance: .24, scale: .2, angle: 14};
 
-function enrollmentSampleKey(snapshot) {
-  return snapshot?.task.mode === "enroll" ? JSON.stringify([snapshot.task.id, snapshot.samples.map(sample => sample.id)]) : null;
+function sampleAt(slot) {
+  return state.samples.find(sample => sample.slot === slot);
+}
+
+function occupied(slot) {
+  return uploads.has(slot) || state.processing.includes(slot) || Boolean(sampleAt(slot));
+}
+
+function nextSlot() {
+  return slots.find(slot => !occupied(slot) && !state.retakes[slot]) ?? slots.find(slot => !occupied(slot));
 }
 
 function resetSteadiness() {
+  if (stablePalm) frame.width = 0;
   stablePalm = null;
   steadyProgress.hidden = true;
   steadyProgress.value = 0;
@@ -46,42 +61,49 @@ function movedPalm(reference, current, limits) {
     sizeChange > limits.scale || alignment < Math.cos(limits.angle * Math.PI / 180);
 }
 
-function trackSteadiness(now, geometry) {
+function trackSteadiness(now, geometry, qualityScore) {
   if (!stablePalm || now - stablePalm.lastSeen > 400 || movedPalm(stablePalm.reference, geometry, stabilityLimits)) {
-    stablePalm = {reference: geometry, since: now};
+    stablePalm = {reference: geometry, since: now, bestScore: -1};
   }
   stablePalm.lastSeen = now;
+  if (qualityScore > stablePalm.bestScore) {
+    copyFrame(frame, video);
+    stablePalm.bestScore = qualityScore;
+  }
   const elapsed = now - stablePalm.since;
   steadyProgress.hidden = false;
   steadyProgress.value = Math.min(steadyDuration, elapsed);
   return elapsed >= steadyDuration;
 }
 
-function guideEnrollment(now, geometry, message, handsInFrame) {
-  if (handsInFrame === 0) {
-    handAwaySince ??= now;
-    if (now - handAwaySince >= 300) lastAutoPose = null;
-  } else {
-    handAwaySince = null;
+function guideCapture(now, geometry, message, qualityScore, enrolling) {
+  if (enrolling) {
+    setGuide(message || "掌心已对准，点击快门", ready);
+    return;
+  }
+  if (!autoIdentify) {
+    setGuide(message || "可以拍摄", ready);
+    return;
+  }
+  if (waitForRelease) {
+    setGuide("请移开手掌，再次伸手即可识别");
+    return;
+  }
+  if (failures >= maxFailures || now < nextCaptureAt) {
+    setGuide(failures >= maxFailures ? "已暂停自动识别" : "请调整手掌，稍后自动重试");
+    return;
   }
   if (!ready) {
     resetSteadiness();
     setGuide(message);
     return;
   }
-  if (lastAutoPose && !movedPalm(lastAutoPose, geometry, newPoseLimits)) {
-    resetSteadiness();
-    setGuide("换个小角度，或移开再伸回");
+  if (!stablePalm) $("phone-result").hidden = true;
+  if (!trackSteadiness(now, geometry, qualityScore)) {
+    setGuide("保持稳定，自动识别", true);
     return;
   }
-  if (!trackSteadiness(now, geometry)) {
-    setGuide("保持不动，将自动拍摄", true);
-    return;
-  }
-  lastAutoPose = geometry;
-  resetSteadiness();
-  setGuide("正在检查照片…");
-  void submitCapture();
+  void submitCapture(true);
 }
 
 function feedback(message, error=false, duration=0) {
@@ -91,11 +113,27 @@ function feedback(message, error=false, duration=0) {
 }
 function updateButton() {
   const enrolling = state?.task.mode === "enroll", busy = capturing || state?.busy;
-  $("open-people").disabled = !connected || !sync?.scannerKey || busy || removingSample || (!stream && $("start-camera").disabled);
+  const blocked = !connected || !sync?.scannerKey || busy || removingSample || opening;
+  $("open-people").disabled = $("home-cancel").disabled = blocked;
+  $("home-enroll").disabled = blocked || enrolling;
+  $("start-camera").disabled = blocked || enrolling;
   const button = $("capture-button");
-  button.hidden = !stream || enrolling;
-  button.disabled = !connected || !state || busy || !stream;
-  const label = busy ? "正在处理照片…" : "拍摄并识别";
+  const slot = enrolling ? cameraSlot ?? nextSlot() : undefined;
+  button.hidden = !stream || (enrolling ? slot === undefined : autoIdentify);
+  button.disabled = !connected || !state || busy || !stream || removingSample;
+  if (!stream) {
+    $("take-next").disabled = blocked || slot === undefined;
+    $("start-label").textContent = opening ? "正在开启相机…" : "开始识别";
+    $("next-label").textContent = opening ? "正在开启相机…" : slot === undefined ? "等待处理完成" :
+      `${state.retakes[slot] ? "补拍" : "拍摄"}第 ${slot + 1} 张`;
+    $("phone-sample-list").inert = blocked;
+  }
+  const toggle = $("auto-mode");
+  toggle.hidden = !stream || enrolling;
+  toggle.disabled = busy || !connected;
+  $("resume-auto").hidden = !stream || busy || failures < maxFailures || enrolling || !autoIdentify;
+  const label = slot !== undefined ? `${state.retakes[slot] ? "补拍" : "拍摄"}第 ${slot + 1} 张` :
+    busy ? "正在处理照片…" : "拍摄并识别";
   if (button.dataset.ready !== String(ready)) button.dataset.ready = String(ready);
   if ($("capture-label").textContent !== label) $("capture-label").textContent = label;
 }
@@ -107,7 +145,7 @@ function setGuide(message, good=false) {
 function cameraView(active) {
   document.body.classList.toggle("live", active);
   $("camera-cover").hidden = active;
-  $("start-camera").hidden = active;
+  document.querySelector('meta[name="theme-color"]').content = active ? "#08152c" : "#f2f5fa";
   $("live-guide").hidden = !active;
   $("camera-toggle").hidden = !active;
   $("fullscreen").hidden = !active || !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
@@ -115,27 +153,57 @@ function cameraView(active) {
     document.exitFullscreen().catch(() => {});
   }
 }
+function releaseTracker() {
+  clearTimeout(trackerExpiry);
+  try { tracker?.close(); } catch (error) { console.warn("PalmVerify tracker cleanup", error); }
+  tracker = null;
+}
+
 function stopCamera() {
   pendingUpload?.abort();
   resetSteadiness();
+  waitForRelease = false;
+  failures = nextCaptureAt = 0;
   handAwaySince = null;
-  cameraAttempt++; cancelAnimationFrame(animation);
-  stream?.getTracks().forEach(track=>track.stop()); stream=null; video.srcObject=null;
-  const previousTracker=tracker; tracker=null;
-  try { previousTracker?.close(); } catch(error) { console.warn("PalmVerify tracker cleanup",error); }
-  ready=false; videoTime=-1; qualityAt=0; track.qualityMessage="";
-  paddedTracking=false; missedFrames=0;
-  drawPalmROI(overlay,null,false); cameraView(false); setGuide("");
+  cameraAttempt++;
+  cameraSlot = undefined;
+  opening = false;
+  cancelAnimationFrame(animation);
+  pendingStream?.getTracks().forEach(track => track.stop());
+  pendingStream = null;
+  stream?.getTracks().forEach(track => track.stop());
+  stream = null;
+  video.srcObject = null;
+  // Keep the detector warm between photos, with no active media tracks.
+  clearTimeout(trackerExpiry);
+  if (state?.task.mode === "enroll" && connected && !document.hidden) {
+    trackerExpiry = setTimeout(releaseTracker, 60000);
+  } else releaseTracker();
+  ready = false;
+  videoTime = -1;
+  paddedTracking = false;
+  missedFrames = 0;
+  drawPalmROI(overlay,null,false);
+  cameraView(false);
+  setGuide("");
   $("phone-result").hidden = true;
-  $("start-camera").disabled=!connected;
-  $("start-label").textContent="开启相机"; feedback(""); updateButton();
+  feedback("");
+  updateButton();
+  if (history.state?.palmCamera && !document.hidden) history.back();
 }
-async function startCamera() {
-  if (!connected || stream) return;
+
+async function startCamera(requestedSlot) {
+  if (!connected || !state || stream || opening || removingSample || capturing || state.busy) return;
+  const enrolling = state.task.mode === "enroll";
+  const slot = enrolling ? (Number.isInteger(requestedSlot) ? requestedSlot : nextSlot()) : undefined;
+  if (enrolling && slot === undefined) return;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     feedback("请在 Safari 或 Chrome 中使用扫码得到的 HTTPS 地址。",true); return;
   }
-  const attempt=++cameraAttempt; $("start-camera").disabled=true; $("start-label").textContent="正在加载相机…";
+  const attempt = ++cameraAttempt;
+  opening = true;
+  cameraSlot = slot;
+  if (enrolling) renderSamples();
   updateButton();
   feedback("");
   $("tracking-details").hidden=true;
@@ -143,18 +211,25 @@ async function startCamera() {
   try {
     pending = await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:960}}});
     if (attempt!==cameraAttempt || !connected) return;
-    $("start-label").textContent="正在加载手掌追踪…";
-    pendingTracker = await createTracker();
+    pendingStream = pending;
+    clearTimeout(trackerExpiry);
+    if (!tracker) pendingTracker = await createTracker();
     if (attempt!==cameraAttempt || !connected) return;
     video.srcObject=pending; await video.play();
     if (attempt!==cameraAttempt || !connected) return;
-    tracker=pendingTracker; pendingTracker=null; trackingTimestamp=0;
-    stream=pending; pending=null; syncOverlay();
+    if (pendingTracker) { tracker=pendingTracker; pendingTracker=null; trackingTimestamp=0; }
+    stream=pending; pending=pendingStream=null;
+    opening=false;
     cameraView(true);
+    syncOverlay();
+    syncCrop();
+    if (!history.state?.palmCamera) history.pushState({palmCamera:true}, "");
+    window.scrollTo(0,0);
     videoTime=-1; feedback(""); animation=requestAnimationFrame(track);
   } catch(error) {
     if (attempt!==cameraAttempt) return;
     stopCamera();
+    releaseTracker();
     showTrackingError("相机与追踪初始化",error);
     const permissionHint = androidApp ? "请在安卓设置中允许 PalmVerify 使用相机，再开启相机。"
       : "请在浏览器设置中允许相机权限，再开启相机。";
@@ -163,7 +238,7 @@ async function startCamera() {
   } finally {
     pending?.getTracks().forEach(track=>track.stop());
     try { pendingTracker?.close(); } catch(error) { console.warn("PalmVerify tracker cleanup",error); }
-    if (attempt===cameraAttempt) { $("start-camera").disabled=!connected; $("start-label").textContent="开启相机"; updateButton(); }
+    if (attempt===cameraAttempt) updateButton();
   }
 }
 
@@ -201,10 +276,9 @@ function syncOverlay() {
   if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
     overlay.width=video.videoWidth; overlay.height=video.videoHeight;
     syncCrop();
-    ready=false; videoTime=-1; processedAt=0; qualityAt=0; track.qualityMessage="";
+    ready=false; videoTime=-1; processedAt=0;
     paddedTracking=false; missedFrames=0;
     resetSteadiness();
-    lastAutoPose = null;
     handAwaySince = null;
     setGuide("请重新对准掌心"); updateButton();
   }
@@ -233,7 +307,6 @@ function locateHands() {
   trackingTimestamp = Math.max(performance.now(), trackingTimestamp + 1);
   const { landmarks } = tracker.detectForVideo(trackingFrame, trackingTimestamp);
   if (landmarks.length !== 1) {
-    qualityAt = 0;
     missedFrames = landmarks.length ? 0 : missedFrames + 1;
     if (missedFrames >= 4) {
       paddedTracking = !paddedTracking;
@@ -260,34 +333,42 @@ function track(now) {
       stage="手掌关键点检测";
       const landmarks=locateHands();
       stage="掌心定位";
-      let geometry, message="将掌心放入画面";
+      // Ignore transient tracking misses when waiting for the next hand.
+      if (landmarks.length) handAwaySince = null;
+      else handAwaySince ??= now;
+      if (waitForRelease && handAwaySince !== null && now - handAwaySince >= releaseDuration) {
+        waitForRelease = false;
+      }
+      let geometry, qualityScore, message="将掌心放入画面";
       if (landmarks.length===1) {
         geometry=palmGeometry(landmarks[0],video.videoWidth,video.videoHeight);
         message=geometry.error || framingHint(geometry.corners);
-        if (!message && (!qualityAt || now-qualityAt>130)) {
+        if (!message) {
           stage="掌心清晰度检查";
-          qualityAt=now; track.qualityMessage=roiQuality(qualityContext,video,geometry);
+          const quality = roiQuality(qualityContext,video,geometry);
+          message = quality.message;
+          qualityScore = quality.score;
         }
-        if (!message) message=track.qualityMessage || "";
       } else if (landmarks.length>1) message="画面中请只放一只手掌";
       ready=Boolean(geometry && !message);
       stage="绘制掌心框";
-      drawPalmROI(overlay,geometry,ready);
       const enrolling = state?.task.mode === "enroll";
       if (capturing || state?.busy || removingSample) {
         resetSteadiness();
-        if (enrolling) setGuide(removingSample ? "正在更新录入进度…" : "正在检查照片…");
-        else setGuide("");
-      } else if (connected && enrolling) {
-        guideEnrollment(now, geometry, message, landmarks.length);
-      } else {
-        setGuide(message || "可以拍摄", ready);
+        setGuide(removingSample ? "正在更新录入进度…" : enrolling ? "正在检查照片…" : "正在识别…");
+      } else if (connected && state) {
+        guideCapture(now, geometry, message, qualityScore, enrolling);
       }
+      const progress = capturing ? 1 : steadyProgress.value / steadyDuration;
+      const taken = enrolling ? slots.filter(occupied).length : 0;
+      const active = ready && taken < 3 && !capturing && !state?.busy && !removingSample &&
+        (enrolling || !autoIdentify || (!waitForRelease && failures < maxFailures && now >= nextCaptureAt));
+      drawPalmROI(overlay, geometry, active, enrolling ? taken / 3 : progress);
       updateButton();
     } catch(error) {
       stopCamera();
       showTrackingError(stage,error);
-      $("start-label").textContent="重新开启相机";
+      releaseTracker();
       feedback("手掌追踪中断，请重新开启相机。",true);
       return;
     }
@@ -307,13 +388,12 @@ function showResult(result) {
   renderedResult=result.capture_id;
   panel.dataset.status = result.status;
   panel.hidden=["sample", "retry"].includes(result.status);
-  if (result.status === "retry" && stream) feedback(result.message || "请调整手掌后重拍。", true, 2800);
   if (panel.hidden) return;
   const content = $("phone-result-content");
   resultCard(content,result,token);
   if (result.status === "unknown" || result.status === "empty") {
     content.querySelector(".result-avatar").textContent = "?";
-    if (result.status === "unknown") content.querySelector("p").textContent = "请换个角度再试";
+    if (result.status === "unknown") content.querySelector("p").textContent = "相似度未达到识别阈值";
   }
   if (result.status === "matched") {
     const status = document.createElement("span");
@@ -325,34 +405,62 @@ function showResult(result) {
   }
 }
 
-const updateDirectory = setupDirectory({
-  token, session: () => sync, snapshot: () => state, startCamera,
-  pauseTracking() {
-    cancelAnimationFrame(animation);
-    resetSteadiness();
-    ready = false;
-    $("phone-result").hidden = true;
-  },
-  resumeTracking() {
-    if (!stream) return;
-    cancelAnimationFrame(animation);
-    videoTime = -1;
-    qualityAt = 0;
-    animation = requestAnimationFrame(track);
-  }
-});
+const updateDirectory = setupDirectory({token, session: () => sync, snapshot: () => state});
+
+function renderRecent(result) {
+  if (lastResultId === result?.capture_id) return;
+  lastResultId = result?.capture_id;
+  const target = $("recent-result");
+  target.hidden = !result;
+  $("recent-empty").hidden = Boolean(result);
+  $("recent-time").textContent = result?.timestamp
+    ? new Date(result.timestamp).toLocaleTimeString("zh-CN", {hour12:false}) : "";
+  if (result) resultCard(target, result, token);
+  else target.replaceChildren();
+}
 
 function render(next) {
   const previous = state;
   const resultChanged = state?.latest?.capture_id !== next.latest?.capture_id;
   const taskChanged = state?.task.id !== next.task.id;
-  const samplesChanged = enrollmentSampleKey(state) !== enrollmentSampleKey(next);
   state=next;
   updateDirectory(previous, next);
-  if (state.busy || taskChanged || samplesChanged) resetSteadiness();
+  if (state.busy || taskChanged) resetSteadiness();
   if (taskChanged) {
-    lastAutoPose = null;
-    handAwaySince = null;
+    for (const upload of uploads.values()) upload.abort();
+    uploads.clear();
+    if (stream || opening) stopCamera();
+    if (state.task.mode !== "enroll") releaseTracker();
+    $("tracking-details").hidden = true;
+    if (previous && connected) feedback("");
+    failures = nextCaptureAt = 0;
+    waitForRelease = false;
+    if (state.latest?.status !== "enrolled") handAwaySince = null;
+  }
+  if (state.task.mode === "enroll") {
+    for (const slot of slots) {
+      // A WebSocket acknowledgement can arrive well before the HTTP response.
+      // Let the server own the slot immediately so a retake never waits for HTTP.
+      if (sampleAt(slot) || (state.retakes[slot] && !previous?.retakes?.[slot])) uploads.delete(slot);
+    }
+  }
+  if (cameraSlot !== undefined && occupied(cameraSlot)) stopCamera();
+  if (resultChanged && ["matched", "unknown", "enrolled", "empty"].includes(state.latest?.status)) {
+    renderRecent(state.latest);
+    if (state.latest.status === "enrolled" && previous) {
+      window.scrollTo(0, 0);
+      navigator.vibrate?.([45,60,45]);
+    }
+  }
+  // The HTTP response and WebSocket event may carry the same capture.
+  if (stream && resultChanged && state.latest) {
+    const {status} = state.latest;
+    if (["matched", "unknown", "empty"].includes(status)) {
+      failures = 0;
+      waitForRelease = handAwaySince === null || performance.now() - handAwaySince < releaseDuration;
+      feedback("");
+      if (status === "matched") navigator.vibrate?.([45, 60, 45]);
+    }
   }
   const enrolling=state.task.mode==="enroll";
   document.body.classList.toggle("enrolling", enrolling);
@@ -360,78 +468,198 @@ function render(next) {
   $("scan-side").hidden = !enrolling;
   $("scan-side").textContent = enrolling ? handName(state.task.side) : "";
   $("scan-task-note").hidden=!enrolling;
-  $("scan-task-note").textContent=enrolling ? `自动采集　${state.samples.length} / 3 张` : "";
   $("phone-samples").hidden=!enrolling;
-  const signature=JSON.stringify([state.task.id,state.samples.map(sample=>sample.id),state.busy]);
-  if (signature!==sampleSignature) {
-    sampleSignature=signature; $("phone-sample-list").replaceChildren();
-    for (let index=0;index<3;index++) {
-      const sample=state.samples[index], item=document.createElement("div"); item.className="sample-item";
-      if (sample) {
-        const image=document.createElement("img"); image.src=sample.debug.roi; image.alt=`第 ${index+1} 张掌心`;
-        const remove=document.createElement("button"); remove.textContent="重拍"; remove.disabled=state.busy;
-        remove.setAttribute("aria-label", `重拍第 ${index+1} 张掌心照片`);
-        remove.addEventListener("click",async()=> {
-          if (state.busy || capturing || removingSample || !connected) return;
-          removingSample = true;
-          resetSteadiness();
-          try {
-            const response = await api(`/api/studio/samples/${sample.id}?client_id=${encodeURIComponent(sync.clientId)}`,token,{method:"DELETE"});
-            sync.applyState(response.state);
-          }
-          catch(error) { feedback(error.message,true,3500); }
-          finally { removingSample = false; }
-        }); item.append(image,remove);
-      } else {
-        item.textContent = `第 ${index+1} 张`;
-        item.dataset.pending = index === state.samples.length ? "next" : "later";
-      }
-      $("phone-sample-list").append(item);
-    }
-  }
+  $("enroll-name").textContent = enrolling ? state.task.name : "";
+  $("enroll-side").textContent = enrolling ? handName(state.task.side) : "";
+  renderSamples();
   showResult(state.latest);
-  if (stream && state.latest?.status !== "retry" && (resultChanged || taskChanged || samplesChanged)) feedback("");
   updateButton();
 }
 
+function renderSamples() {
+  if (state.task.mode !== "enroll") {
+    $("phone-sample-list").replaceChildren();
+    sampleSignature = null;
+    return;
+  }
+  const next = nextSlot(), current = cameraSlot ?? next;
+  const count = slots.filter(occupied).length;
+  $("scan-task-note").textContent = current === undefined ? "已拍完" :
+    `第 ${current+1} 张　${enrollmentPose(current)}`;
+  $("enroll-count").textContent = `已拍 ${count} / 3`;
+  $("enroll-hint").textContent = next === undefined
+    ? "已拍完，请保持页面打开，等待电脑保存。"
+    : state.retakes[next] || "用同一只手拍摄，每拍一张会自动返回。";
+  const signature=JSON.stringify([state.task.id,state.samples.map(sample=>sample.id),state.processing,state.retakes,[...uploads.keys()]]);
+  if (signature === sampleSignature) return;
+  sampleSignature=signature;
+  const rows = slots.map(index => {
+    const sample=sampleAt(index), item=document.createElement("li");
+    const retry = Boolean(state.retakes[index]) && !occupied(index);
+    const pending = state.processing.includes(index) ? "处理中" : uploads.has(index) ? "上传中" : "";
+    item.className="sample-item";
+    item.dataset.phase = sample ? "done" : pending ? "working" : retry ? "retry" : index === next ? "next" : "later";
+    const preview = document.createElement("span");
+    preview.className = "slot-preview";
+    if (sample) {
+      const image=document.createElement("img");
+      image.src=sample.debug.roi;
+      image.alt=`第 ${index+1} 张掌心`;
+      preview.append(image);
+    } else preview.textContent = String(index + 1).padStart(2, "0");
+    const copy = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = enrollmentPose(index);
+    const pose = document.createElement("small");
+    pose.textContent = sample ? `第 ${index+1} 张已处理` : ["手指自然张开", "保持掌心完整入镜", "回到起始距离"][index];
+    copy.append(title, pose);
+    item.append(preview, copy);
+    if (sample) {
+      const remove=document.createElement("button");
+      remove.textContent="重拍";
+      remove.setAttribute("aria-label", `重拍第 ${index+1} 张掌心照片`);
+      remove.onclick = () => retake(sample);
+      item.append(remove);
+    } else {
+      const label = document.createElement("span");
+      label.textContent = pending || (retry ? "需补拍" : index === next ? "待拍摄" : "未拍摄");
+      item.append(label);
+    }
+    return item;
+  });
+  $("phone-sample-list").replaceChildren(...rows);
+}
+
+async function retake(sample) {
+  if (removingSample || !connected || opening || stream) return;
+  const taskId = state.task.id;
+  removingSample = true;
+  updateButton();
+  try {
+    const response = await api(`/api/studio/samples/${sample.id}?client_id=${encodeURIComponent(sync.clientId)}`,token,{method:"DELETE"});
+    sync.applyState(response.state);
+  } catch(error) { feedback(error.message,true,3500); }
+  finally { removingSample = false; updateButton(); }
+  if (state.task.id === taskId && !occupied(sample.slot)) startCamera(sample.slot);
+}
+
+function resumeCapture() {
+  failures = nextCaptureAt = 0;
+  resetSteadiness();
+  feedback("");
+  updateButton();
+}
+$("resume-auto").addEventListener("click", resumeCapture);
+$("auto-mode").addEventListener("click", () => {
+  autoIdentify = !autoIdentify;
+  $("auto-mode").setAttribute("aria-checked", String(autoIdentify));
+  resumeCapture();
+});
 $("capture-button").addEventListener("click", () => {
   if (!connected || !state) { feedback("与电脑的连接已中断，请等待重连后拍摄。",true); return; }
   if (!stream || video.readyState<2) { feedback("请先开启相机，等待画面出现。",true); return; }
   if (capturing || state.busy) { feedback("正在处理上一张照片，请稍候。",true); return; }
-  if (state.task.mode === "enroll") return;
+  const enrolling = state.task.mode === "enroll";
+  if (removingSample || (!enrolling && autoIdentify)) return;
   if (!ready || performance.now() - processedAt > 500) {
     feedback(ready ? "正在更新取景，请等绿框稳定后再拍。" : $("scan-guide").textContent || "请先对准掌心。", true, 1300); return;
   }
-  void submitCapture();
+  if (enrolling) {
+    if (cameraSlot !== undefined && !occupied(cameraSlot)) void uploadEnrollment(cameraSlot);
+  } else void submitCapture();
 });
 
-async function submitCapture() {
+async function sendFrame(taskId, upload, slot) {
+  // toBlob snapshots the frame before the next shutter press reuses the canvas.
+  const encoded = new Promise(resolve => frame.toBlob(resolve, "image/jpeg", .91));
+  resetSteadiness();
+  const photo = await encoded;
+  if (!photo) throw new Error("照片生成失败，请重拍。");
+  if (state.task.id !== taskId || upload.signal.aborted) return;
+  const data = new FormData();
+  data.set("photo", photo, "palm.jpg");
+  data.set("task_id", taskId);
+  data.set("client_id", sync.clientId);
+  if (slot !== undefined) data.set("slot", String(slot));
+  const result = await api("/api/studio/capture", token, {method:"POST", body:data, signal:upload.signal});
+  if (!result.state) throw new Error("未收到采集结果，请核对电脑端进度。");
+  return result.state;
+}
+
+async function uploadEnrollment(slot) {
+  const taskId = state.task.id;
+  const upload = new AbortController();
+  uploads.set(slot, upload);
+  const timeout = setTimeout(() => upload.abort(), 30000);
+  try {
+    copyFrame(frame, video);
+    // Take the canvas snapshot before releasing the camera. Upload stays in flight.
+    const sent = sendFrame(taskId, upload, slot);
+    frame.width = 0;
+    stopCamera();
+    renderSamples();
+    navigator.vibrate?.(30);
+    const snapshot = await sent;
+    if (uploads.get(slot) === upload) sync.applyState(snapshot);
+  } catch (error) {
+    if (uploads.get(slot) !== upload) return;
+    if (error.state) {
+      // The inconsistent photo may be a different slot from the last response.
+      sync.applyState(error.state);
+    } else if (!sampleAt(slot) && !state.processing.includes(slot)) {
+      feedback(upload.signal.aborted ? "上传超时，请核对进度后继续采集。" :
+        error instanceof TypeError ? "网络连接异常，请核对进度后继续采集。" : error.message, true);
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (uploads.get(slot) === upload) {
+      uploads.delete(slot);
+      renderSamples();
+      updateButton();
+    }
+  }
+}
+
+async function submitCapture(automatic = false) {
   if (!connected || !state || !stream || capturing || state.busy || removingSample) return;
+  handAwaySince = null;
   capturing=true; updateButton(); feedback(""); $("phone-result").hidden=true;
-  const taskId=state.task.id, attempt=cameraAttempt, sampleKey=enrollmentSampleKey(state);
+  setGuide("正在识别…");
+  const taskId=state.task.id, attempt=cameraAttempt;
+  const previousResult = state.latest?.capture_id;
   const upload = new AbortController();
   pendingUpload = upload;
   const timeout = setTimeout(() => upload.abort(), 30000);
   try {
-    const photo=await captureFrame(frame,video);
-    if (!photo) throw new Error("照片生成失败，请重拍。");
-    if (!connected || attempt !== cameraAttempt || state.task.id !== taskId || enrollmentSampleKey(state) !== sampleKey) return;
-    const data=new FormData(); data.set("photo",photo,"palm.jpg"); data.set("task_id",taskId); data.set("client_id",sync.clientId);
-    const result=await api("/api/studio/capture",token,{method:"POST",body:data,signal:upload.signal});
-    if (connected && attempt === cameraAttempt) sync.applyState(result.state);
+    if (!automatic) copyFrame(frame, video);
+    const snapshot = await sendFrame(taskId, upload);
+    if (connected && attempt === cameraAttempt) sync.applyState(snapshot);
   } catch(error) {
-    if (state.task.id === taskId && cameraAttempt === attempt && sampleKey === enrollmentSampleKey(state)) {
-      feedback(upload.signal.aborted ? "上传超时，请核对电脑端进度后再拍。" : error.message,true,3500);
+    if (state.task.id === taskId && cameraAttempt === attempt) {
+      if (previousResult !== state.latest?.capture_id && state.latest?.status !== "retry") return;
+      const message = upload.signal.aborted ? "上传超时，请核对电脑端进度后再拍。" :
+        error instanceof TypeError ? "网络连接异常，请核对电脑端进度。" : error.message;
+      if (automatic) {
+        // Retry one rejected photo. A network timeout may conceal a successful capture.
+        failures = error.status === 422 ? failures + 1 : maxFailures;
+        nextCaptureAt = performance.now() + 1500;
+        feedback(message, true, failures >= maxFailures ? 0 : 1500);
+      } else feedback(message, true, 3000);
     }
   } finally {
     clearTimeout(timeout);
     pendingUpload = null;
+    frame.width = 0;
     capturing=false;
     updateButton();
   }
 }
 $("start-camera").addEventListener("click",startCamera);
+$("take-next").addEventListener("click",startCamera);
 $("camera-toggle").addEventListener("click",stopCamera);
+window.addEventListener("popstate", () => {
+  if (stream || opening) stopCamera();
+});
 $("fullscreen").addEventListener("click", async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -447,7 +675,7 @@ document.addEventListener("fullscreenchange", () => {
 $("dismiss-result").addEventListener("click",()=>$("phone-result").hidden=true);
 document.addEventListener("visibilitychange",()=> { if (document.hidden) stopCamera(); });
 window.addEventListener("pagehide",()=> { stopCamera(); sync?.close(); });
-window.addEventListener("palmverify:pause",()=> { if (stream) stopCamera(); });
+window.addEventListener("palmverify:pause",()=> { stopCamera(); releaseTracker(); });
 window.addEventListener("pageshow",event=> { if (event.persisted) location.reload(); });
 video.addEventListener("resize",syncOverlay);
 if (window.ResizeObserver) new ResizeObserver(syncCrop).observe(video);
@@ -464,7 +692,6 @@ if (!token) {
     const badge = $("scan-connection");
     badge.dataset.online = String(online);
     badge.textContent = online ? "已连接" : terminal ? "需重新配对" : "连接中";
-    $("start-camera").disabled=!online;
     if (!online) {
       $("people-panel").close();
       stopCamera();
@@ -476,6 +703,7 @@ if (!token) {
       if (code !== 4409 && localStorage.getItem("palmverify-phone-pair") === token) {
         localStorage.removeItem("palmverify-phone-pair");
       }
+      renderRecent(null);
       document.body.classList.remove("enrolling");
       $("scan-task-note").hidden=true;
       $("scan-side").hidden=true;

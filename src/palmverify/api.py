@@ -115,7 +115,7 @@ def create_app(
     @app.get("/api/people")
     def list_people():
         verifier = app.state.verifier
-        return verifier.store.people(verifier.version)
+        return verifier.people()
 
     @app.get("/api/people/{person_id}/avatar")
     def person_avatar(person_id: str):
@@ -126,6 +126,8 @@ def create_app(
 
     @app.post("/api/identify")
     def identify(photo: Photo):
+        if app.state.studio.task["mode"] == "enroll":
+            raise HTTPException(409, "请先完成或取消本次录入，再进行识别。")
         try:
             return app.state.verifier.identify(photo_bytes(photo, 4 * 1024 * 1024))
         except CaptureError as exc:

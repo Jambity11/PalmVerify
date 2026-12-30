@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, History as HistoryIcon,
   Maximize2, Minimize2, Plus, ScanLine, Search, Smartphone, Users, X, Settings2, Activity, CircleAlert, Sun, Moon } from 'lucide-react'
 import { FeatureMap } from './FeatureMap'
+import { enrollmentPose } from '../../session.js'
 import { handName, request, scoreText, subscribe, timeText } from './studio'
 import type { Person, Result, Side, Snapshot } from './studio'
 import type { Palette } from './FeatureMap'
@@ -90,7 +91,7 @@ function ResultSummary({ state, token, colors, diagnostics }: {
   const result = state.latest
   if (state.busy || !result) return <div className="waiting">
     <h3>{state.busy ? '正在识别掌纹' : '等待拍摄'}</h3>
-    <p>{state.busy ? '正在处理本次采集的照片…' : '对准掌心，在采集端点「拍摄并识别」。'}</p>
+    <p>{state.busy ? '正在处理本次采集的照片…' : '掌心对准镜头，稳住后自动识别。手动模式下请点拍摄。'}</p>
   </div>
   const known = result.status === 'matched' || result.status === 'enrolled'
   const heading = result.status === 'retry' ? '需要重拍' : result.status === 'empty' ? '暂无掌纹模板' : '未匹配到人员'
@@ -101,11 +102,11 @@ function ResultSummary({ state, token, colors, diagnostics }: {
       {known && result.name ? <Avatar token={token} name={result.name} id={result.id} color={colors.get(result.id ?? '')} hasAvatar={result.has_avatar} large /> : <CircleAlert />}
       <div className="min-w-0"><h3>{known ? result.name : heading}</h3>
         {known ? <p className="match-label"><CircleCheck />{result.status === 'matched' ? '识别成功' : '录入完成'}<span className="side-tag">{handName(result.side)}</span></p> :
-          <p>{result.message || (result.status === 'empty' ? '从人员库录入第一位成员。' : '本次相似度未达到识别阈值。')}</p>}</div>
+          <p>{result.message || (result.status === 'empty' ? '从人员库录入第一位成员。' : '本次匹配分未达到识别阈值。')}</p>}</div>
     </div>
     {score !== undefined && <div className="result-score">
-      <div className="score-label"><span>{known ? '相似度' : '最高分'} <strong>{scoreText(score)}</strong></span><span>阈值 {scoreText(threshold)}</span></div>
-      <div className="candidate-track" aria-hidden="true"><i style={{ width: `${(score + 1) * 50}%` }} /><b style={{ left: `${(threshold + 1) * 50}%` }} /></div>
+      <div className="score-label"><span>{known ? '匹配分' : '最高分'} <strong>{scoreText(score)}</strong></span><span>阈值 {scoreText(threshold)}</span></div>
+      <div className="candidate-track" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, (score + 1) * 50))}%` }} /><b style={{ left: `${(threshold + 1) * 50}%` }} /></div>
     </div>}
     <div className="result-meta"><span><Clock3 />{timeText(result.timestamp)}</span>
       {result.server_ms !== undefined && <span><Activity />{Math.round(result.server_ms)} ms</span>}
@@ -118,7 +119,7 @@ function History({ history }: { history: Snapshot['history'] }) {
   return <section className="history" aria-labelledby="history-title">
     <div className="surface-heading"><h2 id="history-title"><HistoryIcon />识别记录<span className="count">{history.length} 条</span></h2></div>
     {history.length ? <table>
-      <thead><tr><th scope="col">时间</th><th scope="col">结果</th><th scope="col">手别</th><th scope="col">相似度</th></tr></thead>
+      <thead><tr><th scope="col">时间</th><th scope="col">结果</th><th scope="col">手别</th><th scope="col">匹配分</th></tr></thead>
       <tbody>{history.map(item => <tr key={item.capture_id}>
         <td><time dateTime={item.timestamp}>{timeText(item.timestamp)}</time></td>
         <td><span className={`status-dot ${item.status === 'matched' ? 'online' : 'pending'}`} />{item.name || '未匹配'}</td>
@@ -127,7 +128,7 @@ function History({ history }: { history: Snapshot['history'] }) {
       </tr>)}</tbody>
     </table> : <div className="empty-history">
       <img src="/assets/brand/palm-history.webp" alt="" width="144" height="96" />
-      <h3>暂无识别记录</h3><p className="muted">完成刷掌后，这里会显示姓名、手别和相似度。</p>
+      <h3>暂无识别记录</h3><p className="muted">完成刷掌后，这里会显示姓名、手别和匹配分。</p>
     </div>}
   </section>
 }
@@ -165,7 +166,7 @@ function People({ people, token, selected, colors, busy, onSelect, onOpen }: {
           <span className="person-name">{person.name}</span>
         </button>
         {sides.map(side => <span key={side} className="hand-label" data-recorded={person.sides.includes(side)}>
-          <span className="sr-only">{handName(side)}</span>{person.sides.includes(side) ? <><Check />已录入</> :
+          <span className="sr-only">{handName(side)}</span>{person.fused_sides?.includes(side) ? '仅均值' : person.sides.includes(side) ? <><Check />已录入</> :
             person.outdated_sides?.includes(side) ? '需重录' : '待录入'}</span>)}
         <button className="button quiet manage-button" aria-label={`管理 ${person.name}`} onClick={() => onOpen({ kind: 'person', id: person.id })}>管理<ChevronRight /></button>
       </li>)}</ul>
@@ -181,16 +182,23 @@ function Enrollment({ state, disabled, onRetake, onCancel, diagnostics }: {
   state: Snapshot; disabled: boolean; onRetake: (id: string) => void; onCancel: () => void; diagnostics: ReactNode
 }) {
   if (state.task.mode !== 'enroll') return null
+  const slots = [0, 1, 2]
+  const waiting = slots.filter(i => !state.processing.includes(i) && !state.samples.some(s => s.slot === i))
+  const next = waiting.find(i => !state.retakes[i]) ?? waiting[0]
+  const hint = next === undefined ? '三张照片已收到，正在处理并校验掌纹。'
+    : !state.phone_connected ? '连接手机后继续采集。'
+    : state.retakes[next] ? `请补拍第 ${next + 1} 张。${state.retakes[next]}`
+    : `${enrollmentPose(next)}，点击快门拍摄第 ${next + 1} 张。`
   return <>
     <div className="enroll-status"><div><h3>{state.task.name}<span className="side-tag">{handName(state.task.side)}</span></h3>
-      <p className="muted">{state.busy ? '正在处理照片' : state.latest?.status === 'retry' ? state.latest.message : state.phone_connected ? '在手机上稳住手掌，等待自动采集。' : '连接手机后开始采集。'}</p></div>
+      <p className="muted">{hint}</p></div>
       <strong>{state.samples.length} / 3</strong></div>
-    <div className="samples">{[0, 1, 2].map(index => {
-      const sample = state.samples[index]
+    <div className="samples">{slots.map(index => {
+      const sample = state.samples.find(s => s.slot === index)
       return <div className="sample" key={index}>{sample ? <>
         <img src={sample.debug.roi} alt={`第 ${index + 1} 张掌心`} />
         <button className="button" disabled={disabled} onClick={() => onRetake(sample.id)}>重拍</button>
-      </> : `第 ${index + 1} 张`}</div>
+      </> : state.processing.includes(index) ? '处理中' : state.retakes[index] ? '需补拍' : `第 ${index + 1} 张`}</div>
     })}</div>
     <div className="result-meta"><button className="button quiet" onClick={onCancel}>取消采集</button>{diagnostics}</div>
   </>
@@ -201,6 +209,7 @@ function Diagnostics({ result, state }: { result: Result | null; state: Snapshot
   return <>
     <dl className="diagnostic-meta">
       <div><dt>特征模型</dt><dd>{state.model === 'mobilenetv2_gdc' ? 'MobileNetV2-GDC' : state.model === 'mobilefacenet' ? 'MobileFaceNet' : state.model}</dd></div>
+      <div><dt>匹配方式</dt><dd>{(result?.matching ?? state.matching) === 'max_sample_v1' ? '逐张取最高' : '平均模板'}</dd></div>
       <div><dt>识别阈值</dt><dd>{scoreText(threshold)}</dd></div>
     </dl>
     {result?.debug && <><div className="diagnostic-images">
@@ -215,7 +224,17 @@ function Diagnostics({ result, state }: { result: Result | null; state: Snapshot
     {result?.top_k?.length ? result.top_k.map((candidate, index) => <div className="candidate" key={candidate.id}>
       <div><span className="rank">{index + 1}</span><span className="candidate-name">{candidate.name}</span>
         <span className="side-tag">{handName(candidate.side)}</span><strong>{scoreText(candidate.score)}</strong></div>
-      <div className="candidate-track" aria-hidden="true"><i style={{ width: `${(candidate.score + 1) * 50}%` }} /><b title="识别阈值" style={{ left: `${(threshold + 1) * 50}%` }} /></div>
+      {result.matching === 'max_sample_v1' && candidate.sample_count === 1 &&
+        <small className="muted">旧版融合模板，重录后可逐张匹配</small>}
+      <div className="candidate-track" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, (candidate.score + 1) * 50))}%` }} /><b title="识别阈值" style={{ left: `${(threshold + 1) * 50}%` }} /></div>
+      {candidate.sample_scores && <ol className="sample-scores" aria-label="按录入顺序列出相似度">
+        {candidate.sample_scores.map((score, i) => {
+          const best = i + 1 === candidate.best_sample
+          return <li key={i} data-best={best}>
+            <span>第 {i + 1} 张{best && ' 最高'}</span><b>{scoreText(score)}</b>
+          </li>
+        })}
+      </ol>}
     </div>) : <p className="muted">产生可比较的识别结果后显示候选人。</p>}
   </>
 }
@@ -273,7 +292,7 @@ function App() {
 
   function enroll(side: Side, person?: Person, form?: FormData) {
     if (!state || state.busy) return
-    if (state.task.mode === 'enroll' && state.samples.length && !confirm('切换任务会清空未保存的样本。继续录入？')) return
+    if (state.task.mode === 'enroll' && !confirm('切换任务会清空未保存的样本。继续录入？')) return
     const data = form ?? new FormData()
     data.set('side', side)
     if (person) {
@@ -291,7 +310,7 @@ function App() {
   }
 
   function cancelEnrollment() {
-    if (state?.samples.length && !confirm('结束采集并清空未保存的样本？')) return
+    if (state?.task.mode === 'enroll' && !confirm('结束采集并清空未保存的样本？')) return
     void act(async () => applyState(await request<Snapshot>('/api/studio/identify-mode', token, { method: 'POST' })))
   }
 
@@ -347,11 +366,12 @@ function App() {
     panelBody = person ? <div className="person-detail">
       <div className="profile-heading"><Avatar id={person.id} name={person.name} hasAvatar={person.has_avatar} token={token} color={colors.get(person.id)} large />
         <div><h3>{person.name}</h3><p className="muted">已录入 {person.sides.length} 只手</p></div></div>
-      {Boolean(person.outdated_sides?.length) && <p className="muted">旧版模板需重录。三张照片全部通过后，新模板会替换对应的旧模板。</p>}
+      {Boolean(person.outdated_sides?.length) && <p className="muted">旧模型的掌纹需重录。三张照片全部通过后才会替换旧模板。</p>}
+      {Boolean(person.fused_sides?.length) && <p className="muted">标有「仅均值」的手仍可识别，重录后可逐张比对。</p>}
       {sides.map(side => {
         const outdated = person.outdated_sides?.includes(side)
         const recorded = person.sides.includes(side) || outdated
-        return <div className="hand-action" key={side}><span>{handName(side)} <small>{outdated ? '需重录' : recorded ? '已录入' : '待录入'}</small></span>
+        return <div className="hand-action" key={side}><span>{handName(side)} <small>{outdated ? '需重录' : person.fused_sides?.includes(side) ? '仅均值' : recorded ? '已录入' : '待录入'}</small></span>
           <button className="button" disabled={blocked} onClick={() => enroll(side, person)}>{recorded ? '重录' : '录入'}</button>
           {recorded && <button className="button danger" disabled={blocked} onClick={() => {
             if (confirm(`删除 ${person.name} 的${handName(side)}模板？`)) void act(() => request(`/api/people/${person.id}/hands/${side}`, token, { method: 'DELETE' }))

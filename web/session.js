@@ -1,6 +1,7 @@
 export const $ = id => document.getElementById(id);
 export const handName = side => side === "left" ? "左手" : "右手";
 export const scoreText = value => Number.isFinite(value) ? value.toFixed(3) : "—";
+export const enrollmentPose = completed => ["掌心正对镜头", "稍微靠近", "稍微退回"][completed];
 
 export async function api(path, token, options = {}) {
   const headers = new Headers(options.headers);
@@ -14,7 +15,10 @@ export async function api(path, token, options = {}) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = result.detail;
-    throw new Error(typeof detail === "string" ? detail : detail?.message || "操作未完成，请稍后重试。");
+    const error = new Error(typeof detail === "string" ? detail : detail?.message || "操作未完成，请稍后重试。");
+    error.status = response.status;
+    error.state = result.state;
+    throw error;
   }
   return result;
 }
@@ -113,12 +117,12 @@ export function resultCard(target, result, token, {showScore = true} = {}) {
     side.className = "result-hand";
     side.textContent = handName(result.side);
     const value = document.createElement("span");
-    value.textContent = status === "enrolled" ? "已保存掌纹模板" : showScore ? `相似度 ${scoreText(result.score)}` : "已匹配";
+    value.textContent = status === "enrolled" ? "已保存，可以刷掌识别" : showScore ? `相似度 ${scoreText(result.score)}` : "已匹配";
     detail.append(side, " ", value);
   } else detail.textContent =
-    ({sample: "稍微换个角度，再开始采集下一张", empty: "在人员库发起录入",
+    ({sample: "已收到照片，请按手机提示继续", empty: "在人员库发起录入",
       processing: "电脑已收到照片，正在分析掌心", enrollment_wait: "在手机上开始采集这一张",
-      retry: result?.message})[status] || "在手机上看准掌心，再点「拍摄并识别」";
+      retry: result?.message})[status] || "对准掌心，稳住后自动识别";
   const time = document.createElement("span"); time.className = "result-time";
   time.hidden = !result?.timestamp;
   if (result?.timestamp) time.textContent = new Date(result.timestamp).toLocaleTimeString("zh-CN", {hour12:false});

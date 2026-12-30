@@ -13,6 +13,8 @@ npm run build --prefix web/workbench
 
 先读[项目导读](../README.md)和[系统架构](architecture.md)。运行应用看[双端使用与配对](phone-console.md)，训练与成绩口径看[数据与评估](data-and-evaluation.md)。
 
+[匹配与拒识实验](matching-study.md)记录特征缓存、验证集选型、测试回放、图表生成及额外依赖。
+
 ## 环境维护
 
 首次安装见[快速启动](../README.md#快速启动)。每个组员选一种工具即可。两个环境都以可编辑方式安装项目，修改 `src/palmverify/` 后重启应用即可生效。
@@ -35,15 +37,17 @@ npm run build --prefix web/workbench
 | `src/palmverify/demo.py` | 读取本地配置，一键启动 API、隧道和浏览器 |
 | `src/palmverify/api.py` | FastAPI 路由、静态资源 MIME 类型、模型启动参数 |
 | `src/palmverify/studio.py` | 配对凭据、WebSocket、采集任务与状态同步 |
-| `src/palmverify/verification.py` | 单次图像处理、三样本融合、模板搜索和调试预览 |
+| `src/palmverify/matching.py` | 应用与离线实验共用的相似度计算 |
+| `src/palmverify/verification.py` | 单次图像处理、三模板搜索和调试预览 |
 | `src/palmverify/storage.py` | SQLite 人物、头像及带版本的掌纹模板 |
 | `src/palmverify/vision/dfg_detector.py` | ResNet18-FPN 定位网络、热图解码和双指缝裁剪 |
 | `src/palmverify/vision/roi.py` | 统一定位裁剪入口、MediaPipe 几何及图像解码 |
 | `src/palmverify/vision/deep_matcher.py` | MobileNetV2-GDC、MobileFaceNet、ArcFace 和特征预处理 |
 | `src/palmverify/vision/encoders.py` | MobileNetV2-GDC / MobileFaceNet / DINOv2 的统一特征接口 |
 | `src/palmverify/vision/matcher.py` | LBP 对照匹配器 |
-| `web/console.*`、`web/studio.css` | 电脑工作台 |
-| `web/scan.*`、`web/camera.js` | 手机采集及本地追踪 |
+| `web/workbench/src/`、`web/workbench-build/` | 电脑端 React 源码与随仓库发布的构建结果 |
+| `web/console.*`、`web/studio.css` | 工作台构建文件缺失时的备用页面 |
+| `web/scan.*`、`web/scan-people.js`、`web/camera.js` | 手机采集及本地追踪 |
 | `web/session.js` | 双端请求、重连和结果展示 |
 | `web/vendor/`、`web/avatars/` | 本地第三方资源与许可说明 |
 | `reference/` | [课程参考源码](../reference/README.md) |
@@ -61,6 +65,10 @@ npm run build --prefix web/workbench
 | `experiments.evaluate` | 官方 ROI 的配对评估；省略深度权重时使用 LBP |
 | `experiments.evaluate_capture` | 原图自动裁剪、同批官方 ROI 对照及阈值标定 |
 | `experiments.evaluate_enrollment` | [三张录入一致性标定](data-and-evaluation.md#三张照片的录入检查)，比较同手和混手照片组合 |
+| `experiments.evaluate_benchmark` | 官方 ROI 的开集识别与配对评估 |
+| `experiments.matching_features` | 准备原图回放所需的特征缓存 |
+| `experiments.evaluate_matching` | 验证集标定、测试集回放和 M1 报告导出 |
+| `experiments.plot_matching` | 绘制[匹配实验](matching-study.md#数据和复现)对照图 |
 | `experiments.compare_demo_matching` | 固定演示图库，对比三样本平均融合和逐张最高分 |
 | `experiments.run_pipeline` | 串联特征训练、ROI 评估及可选原图标定；定位器需预先准备 |
 | `experiments.download_landmarker` | 下载手机追踪 / MediaPipe 定位模型 |

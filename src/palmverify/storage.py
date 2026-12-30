@@ -1,4 +1,4 @@
-"""Persist one versioned palm template per account and hand in SQLite."""
+"""Store a fused template and optional enrollment samples per account and hand."""
 
 from contextlib import closing
 from dataclasses import dataclass
@@ -24,6 +24,9 @@ class TemplateStore:
                 "account TEXT NOT NULL, side TEXT NOT NULL, version TEXT NOT NULL, "
                 "feature BLOB NOT NULL, PRIMARY KEY (account, side))"
             )
+            columns = {row[1] for row in database.execute("PRAGMA table_info(templates)")}
+            if "samples" not in columns:
+                database.execute("ALTER TABLE templates ADD COLUMN samples BLOB")
             database.execute(
                 "CREATE TABLE IF NOT EXISTS people ("
                 "id TEXT PRIMARY KEY, name TEXT NOT NULL, avatar BLOB)"
@@ -53,8 +56,14 @@ class TemplateStore:
     def save_person_hand(
         self, person_id: str, name: str | None, avatar: bytes | None,
         side: str, version: str, feature: np.ndarray, replace: bool = False,
-        *, projection: EnrollmentProjection | None = None,
+        *, projection: EnrollmentProjection | None = None, samples: np.ndarray | None = None,
     ) -> bool:
+        packed = None
+        if samples is not None:
+            samples = np.asarray(samples, dtype="<f4")
+            if samples.shape != (3, feature.size) or not np.isfinite(samples).all():
+                raise ValueError("Expected three finite enrollment vectors.")
+            packed = samples.tobytes()
         projected = None
         if projection is not None:
             points = np.asarray(projection.points, dtype="<f8")
@@ -68,16 +77,16 @@ class TemplateStore:
                     (person_id, name, avatar),
                 )
             conflict = (
-                "DO UPDATE SET version=excluded.version, feature=excluded.feature"
+                "DO UPDATE SET version=excluded.version, feature=excluded.feature, samples=excluded.samples"
                 if replace else
-                "DO UPDATE SET version=excluded.version, feature=excluded.feature "
+                "DO UPDATE SET version=excluded.version, feature=excluded.feature, samples=excluded.samples "
                 "WHERE templates.version != excluded.version"
             )
             row = database.execute(
-                "INSERT INTO templates (account, side, version, feature) "
-                "SELECT id, ?, ?, ? FROM people WHERE id = ? "
+                "INSERT INTO templates (account, side, version, feature, samples) "
+                "SELECT id, ?, ?, ?, ? FROM people WHERE id = ? "
                 f"ON CONFLICT(account, side) {conflict}",
-                (side, version, feature.astype("<f4").tobytes(), person_id),
+                (side, version, feature.astype("<f4").tobytes(), packed, person_id),
             )
             if row.rowcount != 1:
                 return False
@@ -89,34 +98,39 @@ class TemplateStore:
                 )
             return True
 
-    def people(self, version: str) -> list[dict]:
+    def people(self, version: str, *, flag_fused: bool = False) -> list[dict]:
         with closing(sqlite3.connect(self.path)) as database:
             rows = database.execute(
-                "SELECT people.id, name, avatar IS NOT NULL, templates.side, templates.version "
+                "SELECT people.id, name, avatar IS NOT NULL, templates.side, templates.version, "
+                "templates.samples IS NULL "
                 "FROM people LEFT JOIN templates ON people.id = templates.account "
                 "ORDER BY name, people.id, templates.side"
             ).fetchall()
         people = {}
-        for person_id, name, has_avatar, side, saved_version in rows:
+        for person_id, name, has_avatar, side, saved_version, fused_only in rows:
             person = people.setdefault(person_id, {
                 "id": person_id, "name": name, "has_avatar": bool(has_avatar),
                 "sides": [], "outdated_sides": [],
             })
             if side is not None:
                 person["sides" if saved_version == version else "outdated_sides"].append(side)
+                if flag_fused and saved_version == version and fused_only:
+                    person.setdefault("fused_sides", []).append(side)
         return list(people.values())
 
-    def person_templates(self, version: str) -> list[tuple[str, str, bool, str, np.ndarray]]:
+    def person_templates(self, version: str, *, with_samples: bool = False) -> list[tuple[str, str, bool, str, np.ndarray]]:
         with closing(sqlite3.connect(self.path)) as database:
             rows = database.execute(
-                "SELECT people.id, name, avatar IS NOT NULL, side, feature "
+                "SELECT people.id, name, avatar IS NOT NULL, side, feature, samples "
                 "FROM templates JOIN people ON people.id = templates.account "
                 "WHERE version = ? ORDER BY people.id, side",
                 (version,),
             ).fetchall()
         return [
-            (person_id, name, bool(has_avatar), side, np.frombuffer(feature, dtype="<f4"))
-            for person_id, name, has_avatar, side, feature in rows
+            (person_id, name, bool(has_avatar), side,
+             np.frombuffer(samples, dtype="<f4").reshape(3, -1) if with_samples and samples is not None
+             else np.frombuffer(feature, dtype="<f4"))
+            for person_id, name, has_avatar, side, feature, samples in rows
         ]
 
     def gallery_templates(

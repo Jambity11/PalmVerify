@@ -6,6 +6,8 @@
 
 ## 1. 核心结果总览
 
+本页的 40 手开集成绩使用官方 ROI 和平均模板。应用现用 DFG 原图、三份特征逐张取最高分，见[匹配实验与部署选择](matching-study.md)。
+
 所有测试指标均在严格按受试者隔离、训练与调参全程未接触的 **40 位留出测试受试者** 上测得（跨时间批次：Session 1 登记 → Session 2 查询）。
 
 | 阶段 / 组合 | 评测输入（华为测试集） | 裁剪失败率 | 误接受率 (FAR) | 误拒绝率 (FRR) | 配对准确率 |
@@ -125,7 +127,7 @@ $$\mathbf{c}_{\text{v3}} = \mathbf{k}_c + 0.424\,W\,\hat{\mathbf{u}}_p, \qquad h
 
 ### 5.2 1:N 识别协议与 CPU 实机延迟
 
-按线上 `PalmVerifier` 逻辑（每人每只手用第 1 批前 3 张照片融合并归一化为模板，第 2 批单张查询），在测试集 40 位陌生人中取 20 人（40 只手）入库、另 20 人（40 只手）作为未登记陌生人进行 400 + 400 次查询：
+按当时的 `PalmVerifier` 平均模板逻辑（每人每只手用第 1 批前 3 张照片融合并归一化为模板，第 2 批单张查询），在测试集 40 位陌生人中取 20 人（40 只手）入库、另 20 人（40 只手）作为未登记陌生人进行 400 + 400 次查询：
 
 - **闭集 Rank-1 识别率**：验证集 **99.75%（399/400）**，测试集 **100.0%（400/400）**。
 - **开集阈值建议**：按验证集 1% 陌生人误认严格截断的阈值为 `0.591`（测试集陌生人误认率 `0.00%`，但偏保守导致通过率降至 `78.5%`）；结合 63 万负对 `FAR = 0.1%` 对应阈值（`0.42–0.44`），一代模型演示时曾使用 `--identify-threshold 0.43`。
@@ -210,6 +212,6 @@ python -s -m experiments.evaluate_benchmark --device cuda --checkpoint artifacts
 python -s -m experiments.evaluate_capture --device cuda --checkpoint artifacts/runs/reproduce_mv2gdc/best.pt --detector artifacts/dfg_detector.pt --benchmark artifacts/runs/reproduce_mv2gdc/extended_benchmark.json --output artifacts/runs/reproduce_mv2gdc/capture_report.json
 python -s -m experiments.evaluate_enrollment --model-dir artifacts/runs/reproduce_mv2gdc --output artifacts/runs/reproduce_mv2gdc/capture_report.enrollment.json
 
-# 5. 一键启动当前正式系统（默认加载 dfg_detector.pt + mobilenetv2_gdc/best.pt，识别阈值约 0.431）
+# 5. 一键启动当前正式系统（默认加载 dfg_detector.pt + mobilenetv2_gdc/best.pt，逐张匹配阈值从标定报告读取）
 python -s -m palmverify.demo --no-tunnel
 ```
