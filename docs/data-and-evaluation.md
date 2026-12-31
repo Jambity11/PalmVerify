@@ -1,134 +1,62 @@
-# 数据与评估
+# Dataset and evaluation protocols
 
-本页管理照片用途、数据划分和评估协议。具体训练命令见[两阶段模型训练](training.md)，模型成绩见[实验报告](experiment-report.md)，文件保存方式见[模型与产物说明](../artifacts/README.md)。
+## MPD 2.0 files
 
-## 本地资料
+Obtain [MPD 2.0](https://cslinzhang.github.io/MobilePalmPrint/) separately. The application runs with the released weights even when the dataset is absent.
 
-以下为本机 2026-12-11 的目录状态；每位组员按自己持有的数据准备实验。
+| Local path | Contents and use |
+| --- | --- |
+| `MPDv2/original palms/PalmSet/PalmSet/` | Full JPG photographs and corresponding MATLAB annotations. Use pairs for detector training and geometric evaluation. A full photo alone suffices for recognition replay. |
+| `MPDv2/generations/1-keypoint detection/` | Course-generated detection examples and VOC XML boxes, including transformed views. The released DFG model uses the original JPG/MAT pairs. |
+| `MPDv2/generations/2-ROI verification/ROI/` | 16,000 official palm crops for encoder training and ROI benchmarks. |
+| `artifacts/mpd_roi.csv` | Generated manifest with participant, session, device, hand, sample and partition. |
 
-| 数据 | 实际位置与状态 | 用途 |
-| --- | --- | --- |
-| 官方 ROI | `MPDv2/generations/2-ROI verification/ROI/`，16,000 张 JPEG | 训练和评估掌纹特征模型 |
-| 原图压缩分卷 | `MPDv2/original palms/PalmSet.part1.rar` 至 `part5.rar` | 保存完整原始资料，整套分卷用于解压 |
-| 已解压原图与 MAT | `MPDv2/original palms/PalmSet/PalmSet/`，3,768 张 JPG、3,756 个 MAT，可按名称配成 3,750 对 | 训练定位器、验证裁剪几何和原图识别评估 |
-| 老师生成的检测集 | 原位置为 `MPDv2/generations/1-keypoint detection/`，本机当前已移除 | VOC 图像和 XML 框标注，可用于参考检测方案；当前 DFG 直接使用原图和 MAT |
-| 样本清单 | `artifacts/mpd_roi.csv`，16,000 行 | 记录文件名、人物、批次、设备、手别及划分 |
+For example, `001_1_h_l_01.jpg` depicts the full hand, `001_1_h_l_01.mat` contains its annotations and `001_1_h_l_01_ROI.jpeg` is the corresponding crop. The fields identify participant 001, session 1, Huawei, left hand and sample 01. The alternative device code `m` denotes Xiaomi and `r` denotes the right hand.
 
-同一张拍摄样本的文件对应 `001_1_h_l_01.jpg`（整只手）、`001_1_h_l_01.mat`（人工参照点）和 `001_1_h_l_01_ROI.jpeg`（已裁好的掌心）。MAT 中保存标注坐标与点位信息，定位训练将其转换为监督目标。
+## Split and training targets
 
-文件名字段依次是受试者、拍摄批次、设备、左右手和照片序号。`h` 代表华为，`m` 代表小米，`l/r` 代表左右手。来源见[论文命名规则](https://arxiv.org/pdf/2003.13266#page=6)及[数据集说明](https://cslinzhang.github.io/MobilePalmPrint/)。
+Run `python -m experiments.prepare_mpd` to generate the manifest. Seed 42 partitions participants. Both hands, both devices and all sessions of one participant stay together.
 
-本地原图中有 18 张缺同名 MAT，另有 6 个 MAT 缺同名 JPG。原图配对评估可使用无 MAT 的完整照片；需要人工参照点监督或计算裁框重叠度时，筛选原图与 MAT 齐全的样本。
+| Split | People | Hands | Official ROIs | JPG/MAT pairs available for the original detector run |
+| --- | ---: | ---: | ---: | ---: |
+| Train | 120 | 240 | 9,600 | 2,234 |
+| Validation | 40 | 80 | 3,200 | 640 |
+| Test | 40 | 80 | 3,200 | 876 |
 
-## 数据划分与两阶段训练
+The detector run used an incomplete extraction with 3,768 JPGs and 3,756 MAT files. Matching basenames gave 3,750 pairs. Later runs used the full photo collection. Repeating detector training with all five archives changes the training set. Record the sample list and manifest fingerprint with the result.
 
-固定随机种子 42，将 200 位受试者分为训练 120 人、验证 40 人、测试 40 人。同一人的左右手、两种设备和两个拍摄批次全部进入同一个子集。清单指纹用于核对实验划分。
+- The [detector trainer](../experiments/train_detector.py) reads `slots` from the MAT file, takes the midpoint of each of two marker pairs and adds a palm reference point. The network learns three heatmaps. The geometric cropper uses these predictions at inference.
+- The [encoder trainer](../experiments/train.py) uses the official ROIs with a separate class for each hand. Mirrored training hands have distinct labels, giving 480 training classes and 19,200 views from 9,600 original crops. The model learns an embedding with ArcFace. New users enroll without retraining.
 
-| 子集 | 人数 | 官方 ROI | 本地 JPG + MAT 对 |
-| --- | ---: | ---: | ---: |
-| 训练 | 120 | 9,600 | 2,234 |
-| 验证 | 40 | 3,200 | 640 |
-| 测试 | 40 | 3,200 | 876 |
+## Pair verification
 
-- **定位模型**：输入原图，按 MAT 的 `slots` 取两对标注点，分别求中点，再加上掌心参照点，构成 DFG 的三个训练目标。推理时由预测的三个点确定裁剪方向与区域。详见[定位训练代码](../experiments/train_detector.py)。
-- **特征模型**：输入官方 ROI，按“人物编号 + 左右手”区分训练身份，使用 MobileNetV2-GDC + ArcFace。正式训练加入镜像身份，扩充到 480 个训练类别、19,200 个训练条目。
-- **验证集**：选最佳轮次、裁剪设置及匹配阈值。
-- **测试集**：固定规则后报告最终成绩。
+The standard Huawei protocol pairs session 1 with session 2. Each validation and test set has 8,000 genuine pairs and 8,000 sampled impostor pairs, using seeds 43 and 44 respectively. The false accept rate (FAR) counts accepted impostor pairs. The false reject rate (FRR) counts rejected genuine pairs. The validation threshold makes the two rates as close as possible. Apply it unchanged to the test set. Pair accuracy counts correct decisions across both groups.
 
-两个阶段分别训练，在线推理时串接。修改划分、配对或阈值选择方法时，记录对已有实验可比性的影响。
+For the full-photo protocol, `experiments.evaluate_capture` records failed crops separately. It matches successful photos across sessions and compares automatic and official crops on the same photo pairs. Each crop method uses its own validation calibration. See the [comparison](experiment-report.md#full-photo-evaluation).
 
-## 官方 ROI 评估
+## Enrollment consistency
 
-LBP、MobileFaceNet 与 MobileNetV2-GDC 使用同一套固定配对协议：
+Compute all three pairwise cosine similarities. Their minimum must reach the enrollment threshold. The verification threshold and this threshold serve different decisions. The calibration uses all distinct same-hand triples and mixtures containing two photos of one hand and a third photo of another hand, including a participant's opposite hand.
 
-1. 只取华为照片，使用第 1 批作参考、第 2 批作查询。
-2. 同一只手跨批次的照片组成同手对；不同手作为不同手对来源，按既定随机规则抽取等量负对。
-3. 验证、测试配对种子分别为 43、44，各有 8,000 个同手对和 8,000 个不同手对。
-4. 在验证集选择误接受率与误拒绝率最接近的阈值，再沿用到测试集。
-
-误接受率 FAR 是不同手被判为同手的比例；误拒绝率 FRR 是同手被拒绝的比例。配对准确率统计上述正负样本对的正确判定比例。
-
-LBP 基线测试 FAR 34.58%、FRR 35.96%。一代 MobileFaceNet 测试 FAR 1.30%、FRR 1.09%，配对准确率 98.81%。Exp 2 的 FAR 为 1.125%、FRR 为 0.625%，配对准确率为 99.125%。命令见[开发指南](development.md#运行-lbp-基线)及[训练与评估](training.md)。
-
-## 手机整图评估
-
-`experiments.evaluate_capture` 对原始照片执行[完整视觉流程](architecture.md#视觉流程)，单独统计裁剪失败，并在裁剪成功且两批照片齐备的手上构建配对。同一批照片同时评估自动 ROI 和官方 ROI，各自在验证集选阈值。
-
-当前正式模型 `dfg-detector-v1 + MobileNetV2-GDC (14×14)` 在全部 1,600 张华为验证原图与 1,600 张华为测试原图（各 80 手）上评估：验证集裁剪失败 15 张（`0.94%`），测试集裁剪失败 30 张（`1.88%`），测试集构成 7,723 个同手对和 7,723 个不同手对，自动 ROI 配对准确率 **`97.58%`**（`FAR = FRR = 2.42%`），同批官方 ROI 为 **`99.30%`**；1:1 自动阈值 `0.238870`，见 `artifacts/mobilenetv2_gdc/capture_report.json`。
-
-上一代 `DFG + MobileFaceNet` 在部分解压的 320 验证 / 440 测试华为原图上测试配对准确率为 `97.66%`（2,200 对，自动阈值 `0.233152`，见 `artifacts/mobilefacenet/capture_report.json`）。
-
-定位报告用 MAT 计算预测框与人工参考框的重叠度，因此其中华为测试原图为 438 张；原图识别报告还使用 2 张无同名 MAT 的照片，合计 440 张。两种计数各自对应评估目的。
-
-### 历史对照
-
-旧版 MediaPipe v2 + DINOv2 在 440 张候选测试原图中裁剪成功 362 张，失败率 17.73%；有效样本组成 1,522 个同手对和 1,522 个不同手对，自动 ROI 配对准确率 61.01%，同批官方 ROI 为 62.39%。
-
-旧版与新版的可用照片对数量不同，报告同时记录裁剪覆盖率与配对成绩。早期小样本 DINOv2 试跑和完整试跑保留在历史产物中；重跑时指定当前定位器并另存报告。
-
-## 三张照片的录入检查
-
-录入用三张照片之间最低的两两余弦相似度判断一致性。三张特征收齐后检查三对分数。全部通过时保存三份独立特征和归一化平均向量。有冲突时优先保留相符的一对，引导用户补拍，三对都冲突时只保留第一张。左右手标签来自录入时的选择，拍摄时请核对手别。
-
-运行 `uv run python -m experiments.evaluate_enrollment` 可复现实验，输出到 `artifacts/runs/mv2gdc-integration/enrollment.json`。本轮使用第 1 批华为照片，模拟手机最长边 1280 像素、JPEG 质量 91，经 DFG 裁剪和 MobileNetV2-GDC 提取特征。沿用按人划分的验证集和测试集。验证集有 16 只手、160 张照片，测试集有 22 只手、220 张照片，均成功裁剪。
-
-同手组穷举同一只手的三张不同照片，混手组取同手两张加另一只手一张，包含同一人的另一只手。只在验证集选择两类错误率最接近的阈值，固定后用于测试集。
-
-| 测试集判定规则 | 混手组被接受 | 同手组被拒绝 |
+| Check on the recorded test subset | Mixed triples accepted | Genuine triples rejected |
 | --- | ---: | ---: |
-| Exp 2 沿用配对阈值 0.238870 | 2,435 / 207,900（1.17%） | 41 / 2,640（1.55%） |
-| **Exp 2 三张录入阈值 0.296425** | **644 / 207,900（0.31%）** | **59 / 2,640（2.23%）** |
-| 一代沿用跨批次配对阈值 0.233152 | 3,710 / 207,900（1.78%） | 62 / 2,640（2.35%） |
-| 一代三张录入专用阈值 0.260015 | 2,222 / 207,900（1.07%） | 74 / 2,640（2.80%） |
+| Pair threshold applied to enrollment | 1.17% | 1.55% |
+| Dedicated enrollment calibration | 644/207,900 (0.31%) | 59/2,640 (2.23%) |
 
-组合会重复使用同一张照片，分母统计照片组合数。真实手机上因姿势、曝光或连续拍摄而发生的重拍率还需单独记录。应用使用[录入标定报告](../artifacts/mobilenetv2_gdc/capture_report.enrollment.json)中的完整验证集阈值。原有配对成绩、特征向量及融合方式保持不变。
+These are rates over combinations. A live user's retake rate also depends on framing and capture quality. See the [enrollment report](../artifacts/mobilenetv2_gdc/capture_report.enrollment.json).
 
-## 实时识别
+## Open-set identification
 
-应用默认按手取三张录入照片的最高余弦相似度，Top-3 按人物聚合。配套 `capture_report.matching.json` 记录在 DFG 原图验证集上标定的识别阈值。主实验在 40 手图库上测试，华为录入、双机型查询，正确通过 763/800，已登记错认 0/800，未登记误认 12/800。选择过程、失误和补充实验见[匹配与拒识实验](matching-study.md)。
+Enrollment uses three photos of each hand. The system ranks hands and may reject every candidate. Rank-1 measures how often the correct hand comes first. The detection and identification rate (DIR) counts enrolled queries that also reach the threshold. The open-set FAR counts unknown queries accepted as any enrolled hand. Report wrong accepted identities separately. The validation FAR target sets an operating point. Test FAR can differ.
 
-### 官方 ROI 平均模板基准
+The [official ROI comparison](experiment-report.md) uses a mean template. The [matching study](matching-study.md) replays full photos and evaluates the deployed best-of-three rule. Use the same detector, encoder, split and query protocol when comparing alternatives. Recalibrate after changing any scoring rule.
 
-在 40 手开集 1:N 评估（20 人 40 手入库，另 20 人作陌生人，各查 400 次）下：
-- **当前正式模型 `MobileNetV2-GDC (14×14)`（预训练 + 强增强）**：验证集 `2% FAR` 阈值 **`0.431`** 在测试集实现 **本人通过率 `98.00%`（392/400）、陌生人误认 `0.00%`（0/400）**；验证集 `1% FAR` 严格阈值 **`0.447`** 在测试集实现 **`97.25%` 通过率、零误认**。完整基准见 `artifacts/mobilenetv2_gdc/extended_benchmark.json`。
-- **一代基线 `MobileFaceNet`**：测试闭集首名正确率 100%；验证集 `1% FAR` 阈值约 `0.591`，测试已登记者通过率 `78.5%`、陌生人误认 `0` 次（见 `artifacts/mobilefacenet/extended_benchmark.json`）。
+## Historical ten-person replay
 
-缺少多模板报告时，一键启动器和直接启动 API 均从正式 `capture_report.json` 读取 `identify_threshold`。数值来自 `extended_benchmark.json` 的 `open_set_1n_validation.operating_points.imp_far_2pct.threshold`。显式设置 `demo.json` 中的 `identify_threshold` 或 API 命令行的 `--identify-threshold` 会使用平均模板并覆盖其阈值。上述一对多基准使用华为官方 ROI，应用使用 DFG 自动裁剪，部署后还需记录真机结果。
-
-正式一对多评估分开登记与查询照片，保留未登记人员，并在独立验证集选阈值。新实验在相同协议下记录本人正确识别并通过率、陌生人误认率和处理耗时。完整扩展数据见 `artifacts/mobilenetv2_gdc/extended_benchmark.json`。
-
-### 演示图库的三样本匹配对比
-
-两版使用相同的 10 人、30 张录入照片和 200 张查询照片，各自使用默认演示阈值。使用原图，经缩放、压缩和 DFG 裁剪。所有查询者均已登记，属于验证集小样本回放。结果用于排查问题，正式测试成绩见上节。
-
-| 平均融合 | 华为认对通过 | 小米认对通过 | 首名正确 | 认对通过 | 拒识 | 错认 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 一代，0.430 | 80/100 | 80/100 | 177/200 | 160/200 | 40 | 0 |
-| Exp 2，约 0.431 | 89/100 | 87/100 | 194/200 | 176/200 | 24 | 0 |
-
-Exp 2 下，026 从 0/20 提升到 14/20，054 从 0/20 提升到 2/20。其余 8 人各通过 20/20。在旧阈值下逐张取最高分可通过 181/200。用新标定的识别阈值回放同一批逐张分数，正确通过 179/200，错认 0 次。
-
-本机已将十组原始录入照用 Exp 2 重新提取特征。使用新库和对应清单复现回放的命令如下。
+The small gallery used the left hands of ten validation participants, three Huawei enrollment photos each and 100 Huawei plus 100 Xiaomi queries from the second session. Every query had an enrolled identity. The original MobileFaceNet mean template passed 160/200 queries. The selected MobileNetV2-GDC mean template passed 176/200. Replaying the calibrated best-of-three method on the latter features produced 179/200 correct accepts and zero wrong accepts. This subset only measures enrolled-user performance.
 
 ```powershell
 uv run python -m experiments.compare_demo_matching --config demo.json --enrollment artifacts/runs/mv2gdc-integration/mpd-demo-10.json --report artifacts/runs/open-set-v1/demo-replay.json
 ```
 
-#### 一代模型的历史排查记录
-
-使用本机 `artifacts/mpd-demo-10.json` 的十位验证集受试者和各自左手的三张第 1 批华为录入照。第 2 批同一只手的华为、小米原图各 100 张作为查询。两种策略共用裁剪和特征提取结果。平均融合使用已保存的融合向量，逐张匹配使用同一组录入特征并取最高分。
-
-当时通过 `experiments.compare_demo_matching` 将逐张结果及汇总写入 `artifacts/runs/template-fusion-mpd10/report.json`。两种策略采用相同的演示阈值，并同时报告不使用阈值的首名正确数。移除查询者模板的对照衡量这组照片与其他九人的误匹配倾向，真实陌生人误认率仍需独立受试者评估。
-
-一代模型回放的 200 张照片均成功提取特征。在演示阈值 `0.43` 下，两种方法认对且放行的是同样的 160 张，另 40 张均未匹配，均无错认。首名正确数为平均融合 177 张、逐张取最高分 181 张。未通过的 40 张集中于 MPD 026 和 MPD 054。这组历史回放使用一代模型，当时的默认策略为平均融合。
-
-回放同一批平均融合分数时，若误用配对阈值 `0.233152`，则认对且放行 175 张，错认 20 张，拒识 5 张。这里的查询全部来自已登记人员，错认指将已登记人员识别成另一人。
-
-为了排查拒识，将相同文件名对应的课程 ROI 同时用于录入和查询，保持 MobileFaceNet、三张平均融合、10 人图库和演示阈值不变。下表中的平均分只统计查询与本人模板的相似度，每人 20 张查询。
-
-| 验证集人员 | DFG 自动裁剪平均分 | 课程 ROI 平均分 | 自动裁剪认对并通过 | 课程 ROI 认对并通过 |
-| --- | ---: | ---: | ---: | ---: |
-| MPD 026 | 0.257 | 0.329 | 0 / 20 | 0 / 20 |
-| MPD 054 | 0.172 | 0.370 | 0 / 20 | 8 / 20 |
-
-其余 8 人在两种输入下均通过全部查询。课程 ROI 与模拟手机输入还存在缩放、压缩等差异。054 对输入处理较敏感，026 使用课程 ROI 仍全部拒识，后续可固定采集设备和拍摄条件，分别比较同一批次和跨批次的相似度。此对照只用于分析失败案例，部署继续使用 DFG。
+This command expects the matching local demo manifest and image files. For a fresh evaluation use the [training guide](training.md) and the [matching scripts](matching-study.md#reproduction).

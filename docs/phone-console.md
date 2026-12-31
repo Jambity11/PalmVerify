@@ -1,20 +1,17 @@
-# 电脑控制台与手机刷掌器
+# Desktop console and mobile scanner
 
-电脑运行识别服务、显示大屏和诊断。电脑与已配对手机都可以管理人员和发起采集任务。手机扫码进入 `/scan`，本地预览掌心位置，每次拍摄上传一张照片。系统的视觉模型与阈值说明见[系统架构](architecture.md)和[数据与评估](data-and-evaluation.md#实时识别)。
+Follow the [installation guide](../README.md#quick-start) first. The computer runs the models. The capture page works on a phone or through **Devices → Use webcam** on the same computer. A fresh installation has an empty directory.
 
-## 一键启动
+## Phone pairing
 
-首次使用先按[快速启动](../README.md#快速启动)选择 uv 或 Miniconda，准备应用环境和手机追踪模型 `artifacts/hand_landmarker.task`。正式 DFG、MobileNetV2-GDC 权重与报告已入库，文件职责见[模型与产物说明](../artifacts/README.md)。
-
-使用电脑摄像头时，可以加 `--no-tunnel` 启动，在顶部「设备连接」中点击「电脑摄像头采集」打开本机 `/scan` 页。使用手机扫码时，将公共示例复制为本地配置，填写已接入 Cloudflare 的 HTTPS 域名和隧道名。
+1. Prepare a public HTTPS origin that forwards to `http://127.0.0.1:8000`. For a shared domain, follow [the team setup](team-named-tunnel.md). For a domain you control, see the next section.
+2. Put the Windows tunnel binary in `artifacts/tools/cloudflared.exe`. Create a local configuration from [the example](../demo.example.json) only if one is missing.
 
 ```powershell
 if (-not (Test-Path demo.json)) { Copy-Item demo.example.json demo.json }
 ```
 
-已有 `demo.json` 时直接编辑现有文件。该文件已加入 `.gitignore`，仓库共享 [demo.example.json](../demo.example.json)。`public_url` 可以填写 `https://palm.example.com` 这样的入口，`tunnel_name` 填自己创建的 Named Tunnel 名称（或管理员分配的隧道 UUID）。
-
-正式模型字段与示例保持一致：
+3. Set `public_url` to your HTTPS origin and `tunnel_name` to your tunnel name or assigned UUID. Keep credentials outside the repository. Keep your own database path. Use these model fields when upgrading.
 
 ```json
 {
@@ -25,141 +22,72 @@ if (-not (Test-Path demo.json)) { Copy-Item demo.example.json demo.json }
 }
 ```
 
-将这些字段合并到本地配置，保留自己的域名、隧道和数据库路径。移除旧的 `dinov2`、`identify_threshold`，让服务读取配套标定值。旧版模板会标为待重录，建议切换前备份数据库及同名的 `.pca.json` 文件。显式提供 `identify_threshold` 会退回平均模板方案。阈值与成绩见[实时识别](data-and-evaluation.md#实时识别)。
+4. Remove obsolete `dinov2` and `identify_threshold` overrides to load the released encoder and best-of-three calibration. Back up an existing database and its associated `.pca.json` before changing models.
+5. Run `uv run palmverify` or, with the Conda environment active, `palmverify`. Wait for **Tunnel online**. Scan the code with the phone camera and open it in Chrome or Safari. Allow camera access when you start a scan.
+6. Keep the desktop service and tunnel running. Only pair trusted devices. A paired device can add, replace or delete records. Use **Devices → Pair again** to disconnect a device and rotate the pairing token.
 
-之后每次在仓库根目录启动。使用 uv 时运行 `uv run palmverify`。使用 Miniconda 时先运行 `conda activate PalmVerify`，再运行 `palmverify`。
+### Set up your own named tunnel
 
-启动器读取本地 `demo.json`，加载后端，启动配置中的 Named Tunnel，并打开 `http://127.0.0.1:8000`。自动启动的通道就绪后，「刷掌识别」区显示配对码。手机或电脑采集页连上后收起二维码。顶部「设备连接」可查看通道状态、设置 HTTPS 域名，等待配对时可扫码或复制链接。顶部的「本地服务在线」只表示工作台已连上本机后端。
+Use a domain active in your Cloudflare account. Replace `palm.example.com` with your own host. Run the following commands from the repository root.
 
-手机意外断网时，等原页面自动重连可接着录入。若有其他采集页占用连接，请先关闭旧页再刷新。更换设备时点「断开并重新配对」或「重置配对码」，旧链接随即失效，未完成的录入也会取消。使用手动填写的域名时请自行确认隧道可用。
+```powershell
+.\artifacts\tools\cloudflared.exe tunnel login
+.\artifacts\tools\cloudflared.exe tunnel create palmverify
+.\artifacts\tools\cloudflared.exe tunnel route dns palmverify palm.example.com
+```
 
-本地配置缺失或 `public_url` 留空时，可在「设备连接」填写本次使用的 HTTPS 通道域名。长期使用时将域名和隧道名写入本地 `demo.json` 后重启。
+Use the same hostname and tunnel name in `demo.json`. The launcher starts the tunnel alongside the API. For a tunnel you already operate, use `--no-tunnel` and enter the active HTTPS origin in **Devices**. Use `--no-browser` to suppress automatic browser opening. The optional `--quick` mode requests a temporary URL.
 
-保持该终端运行。按 Ctrl+C 关闭本次启动的后端与隧道。若 8000 端口已被旧服务占用，先到旧终端按 Ctrl+C 再启动。已有独立运行的 cloudflared 也建议先关闭，方便从一个终端查看本次连接状态。
+## Capture and identification
 
-`demo.json` 的 `public_url` 是已经配置 DNS 的 HTTPS 域名。`tunnel_name` 是已创建的隧道名，`database` 指定人物数据库。更换模型时一起更新 `checkpoint`、`detector` 和 `calibration`，并为新模型版本重新采集人员模板。直接运行 API 时可通过 `--public-url https://palm.example.com` 指定入口。
+1. Click **Add person** on the desktop or **Enroll someone** on the phone. Enter a name, select the left or right hand and optionally choose an avatar. Use **People** to add the other hand or replace an existing template.
+2. Select the first slot to open the camera. Show one palm, spread the fingers naturally and wait for a green guide. Tap the shutter. The camera closes and the upload continues in the background.
+3. Take the other two shots with small changes in distance. Remove a pending sample to retake it. Keep the page open until the server has checked all three samples and saved the template. If a shot fails, follow the retake prompt. The previous template remains active until a replacement succeeds.
+4. On the phone home screen tap **Start scan**. Hold still for automatic identification or disable **Auto scan** to use the shutter. After a result, move the palm out of view before scanning again. A low score ends the attempt with **No match**.
+5. The console shows the last seven scans. **Diagnostics** shows the submitted frame, server landmarks, aligned ROI, timing and candidate scores. For a three-sample match, the highlighted sample corresponds to the winning score.
 
-Cloudflare 的登录证书和隧道凭据沿用当前用户的 `.cloudflared` 目录。`demo.json` 只记录运行配置。隧道重启后域名和配对链接保持有效；后端重新启动后，电脑页面会生成新的配对二维码，手机需重新扫码。
+If automatic localization fails, the client can retry once. After repeated failures or a network error, check the last completed slot before resuming. A short interruption can recover the active task. Restarting the server requires pairing again.
 
-## 安卓 App 扫码连接
+### Feature plot
 
-1. 在安卓手机安装组内共享的同一份 PalmVerify APK。每位组员启动自己电脑的工作台和 HTTPS 隧道。
-2. 手机打开 PalmVerify，点「扫描配对二维码」，对准自己电脑工作台显示的码。二维码提供服务器地址和本次配对凭据。
-3. 配对后进入手机首页。点「开始识别」或进入录入清单点「拍摄第 1 张」时开启相机。首次拍摄时，允许安卓 App 和当前后端域名使用相机。
-4. 换电脑时，点顶部的「更换电脑」再扫码。电脑服务重启或配对过期时也需要扫新码。重开 App 后可以点「连接上次使用的电脑」恢复仍然有效的配对。
+The optional PCA plot shows enrollment samples, mean templates and the latest query. It requires a compatible basis. Run `python -m experiments.prepare_demo_pca` with the appropriate local enrollment manifest and database. Check `--help` for paths. The command writes a `.pca.json` file beside the database. Restart to load it. Enrollment works without a plot. Re-enroll to save points for a new basis. Identification always uses the full embedding.
 
-安卓 App 用原生相机扫描二维码，再在内置 WebView 打开同一 HTTPS 地址的 `/scan`。手机页面和浏览器版共用一套代码，更新电脑上的网页即可更新识别界面。App 内的扫码入口由 APK 提供。旧 APK 如需启用振动权限，需重新构建并安装，实际振动取决于设备和 WebView 支持。Windows 构建命令见[安卓构建](../web/android/README.md)。
+### Android wrapper
 
-## 手机管理人员
+The [Android project](../web/android/README.md) opens the same camera page in WebView. Scan the desktop pairing code, grant camera permission, and use **Switch computer** to pair with another host. A new server session requires a fresh code.
 
-**仅与可信设备配对。** 当前已连接的手机可以查看和删除人员。配对链接请妥善保管，向其他人演示完毕后可从电脑「设备连接」重置配对码。
+## Connection troubleshooting
 
-1. 手机配对后进入首页，可直接点「录入新人员」，或从「人员管理」进入人员库。首页显示连接状态和最近一次识别或录入结果。
-2. 填写姓名，选择左手或右手。默认头像使用姓名首字，也可点「选择头像」从手机选图。点「开始录入」后先进入三张照片的清单。
-3. 每次从清单进入相机，手动拍一张后自动返回。电脑同步显示进度。点「取消录入」并确认会清空本次未保存的照片，保留原档案。
-4. 按姓名搜索，点某人的档案可补录另一只手、重录、删除单手或删除整个人。重录、删除均会要求确认。删除单手会保留人员档案，删除人员会同时删除该人的头像和全部掌纹。
-
-手机与电脑共用同一份人员库和同一个录入任务。手机断线时人员页关闭，重连后重新打开可查看最新状态。电脑端保留识别历史、候选分数与诊断视图。
-
-## 录入与识别
-
-1. 在电脑人员库点「录入人物」，填姓名、选手别，再开始录入。默认头像为姓名首字，也可以上传照片。左右手标签由电脑选定，拍摄前请核对手机提示。三张照片的[同手检查](data-and-evaluation.md#三张照片的录入检查)比较掌纹特征，若三张都拍了另一只手，标签仍按电脑选择保存。
-2. 手机在录入清单点「拍摄第 1 张」进入全屏取景，掌心正对镜头，手指自然张开。出现绿框后点快门，系统会关闭相机并返回清单。点取景页右上角的关闭按钮可直接返回，保留已有进度。
-3. 点「拍摄第 2 张」和「拍摄第 3 张」分别完成后两张。拍摄时可以稍微调整距离。上一张照片会在后台上传和处理，两端都能看到处理后的掌心 ROI。点「重拍」可删除相应的待录样本并重新取景。三张都拍好后请保持页面打开，完成同手检查和保存后自动回到首页。
-4. 首页点「开始识别」开启持续取景，默认伸手稳住后自动拍摄。每次识别后移开手掌约一秒再进行下一次刷掌。关闭底部「自动识别」开关可手动点「拍摄并识别」。点右上角关闭相机即可返回首页。电脑更新本次结果和相似度，阈值在「查看诊断」中显示。
-5. 人员库支持按姓名搜索，左右手的录入状态分列显示。点姓名或头像可在图中定位该人，点旁边的「管理」可补录、重录、删除单手模板或删除人物。「仅均值」表示当前模型可用的单个融合向量，重录后可逐张比对。「需重录」表示旧模型档案，当前模型仅搜索与其版本一致的模板。三张照片全部通过后才替换原模板。
-
-手机视频和逐帧追踪关键点留在采集端，每次拍摄只上传一张 JPEG。录入时若定位或同手检查未通过，按提示调整手掌，再点快门补拍。日常自动识别遇到定位失败时会自动重试一次，连续两次失败或上传异常时会暂停，核对进度后点「继续采集」。若结果为「未匹配到已录入人物」，本次识别已经结束。
-
-相机画面铺满网页，支持网页全屏的浏览器会在右上角显示全屏按钮。竖屏和横屏都以画面中心为准等比例铺满，屏幕边缘可能裁掉部分预览。保持掌心框完整可见，等框变绿再拍。视频和掌心框同步缩放，上传照片保留相机原始视野。
-
-手机本地追踪使用最长边 640 像素的画布帧。连续 4 帧未检测到手时，切换到缩小画面并补灰边的视图，给靠近画面边缘的手指留出空间。继续漏检时每 4 帧切换一次，每帧只检测一次。检测到手后将关键点映射回相机坐标。上传照片直接取自相机，最长边 1280 像素，后端 DFG 单独定位掌心。
-
-追踪异常时会停止当前追踪并释放实例，再次开启相机会创建新实例。手机下方的「追踪错误详情」会显示出错阶段与原始异常文本，便于定位浏览器兼容问题。安卓建议使用独立 Chrome 打开扫码链接。
-
-工作台左侧显示当前识别或录入进度及最近 7 条识别记录，右侧显示掌纹特征分布和人员库。默认使用雾灰浅色主题，点顶栏月亮或太阳图标可切换深浅色。当前浏览器会记住选择。「演示视图」放大当前结果。
-
-点「查看诊断」可对照后端标注的原图、实际输入匹配器的 224×224 ROI 和前三名候选人的分数。每人展示得分最高的那只手，按最终录入顺序列出三次比对的相似度。「最高」标出用于排名的分数，红线标出识别阈值。第一名达到阈值才显示识别成功。耗时按裁剪、特征提取和后端总耗时分列。系统启用减少动态效果时，工作台会关闭面板动画。
-
-历史记录包含匹配成功和未匹配的最终判定，保存在后端会话内存中，重启后清空。工作台刷新后可继续查看当前会话的记录。
-
-### 掌纹特征分布
-
-准备好 PCA 文件后，人员库上方显示散点图。同一人的双手使用相同颜色，圆点代表录入样本，星标代表归一化平均向量，菱形代表本次查询。逐张比对成功时，外圈标出得分最高的录入样本。仅有平均向量参与比对的手匹配成功时，外圈标在星标上。未匹配时只更新查询点。旧记录缺少样本坐标时可重录补齐。
-
-在图上可缩放、拖动和复位。点图表右上角「图例」可展开人员列表。点击样本、星标或图例中的名字，可在图下方定位到对应人员。每个人的默认字徽与图中标记用同一组颜色，MPD 样本使用编号作为字徽。
-
-查询照片使用与录入样本相同的坐标轴。图表按各轴的数据范围分别缩放，读数以刻度为准。点击人物列表或图例可定位到该人的星标，并标明左右手。当查询点落在当前视野外时，图自动将其移到视野内。相似度和阈值来自完整特征。
-
-本地有 `artifacts/mpd-demo-10.json` 及其记录的原图时，在仓库根目录运行 `uv run python -m experiments.prepare_demo_pca` 可重新准备这张图。使用独立版本的演示库时，追加与数据库相配的清单参数，例如 `--enrollment artifacts/runs/mv2gdc-integration/mpd-demo-10.json`。命令读取现有人员库，生成与数据库同名的 `.pca.json` 文件。重启服务后加载新文件。三张照片的坐标绑定录入时的 PCA 坐标轴，模型或坐标轴变更后只显示适用的数据。重录会替换星标和圆点，删除模板会同时移除对应坐标。暂未准备 PCA 文件时，录入照常保存模板，待准备好后可重录保存坐标。
-
-手机可以通过浏览器菜单「添加到主屏幕」，使用独立窗口打开，入口由 `app.webmanifest` 提供。开发期从网络加载页面与脚本，登记和识别需要连接正在运行的电脑后端。`cache-reset.js` 会注销旧版 Service Worker 并清理 PalmVerify 缓存，迁移时页面可能自动刷新一次。`sw.js` 仅保留旧客户端迁移注销用途。若主屏幕入口提示配对过期，从电脑重新扫码。
-
-## 域名与隧道配置教程
-
-手机浏览器仅在 HTTPS 下允许实时摄像头（本机 `http://127.0.0.1:8000` 可免 HTTPS 直接使用电脑摄像头）。如需手机扫码，按以下两种方式之一准备隧道：
-
-### 方式一：使用管理员分配的子域名凭证（组员推荐）
-
-每位组员在自己的电脑上运行 PalmVerify 时，管理员为每人分配一个子域名和一条独立隧道。创建、私发凭证和从临时隧道切换的步骤见[团队固定域名教程](team-named-tunnel.md)。
-
-### 方式二：自己名下接入 Cloudflare 的域名（管理员 / 独立配置）
-
-1. 在 Cloudflare 控制台用「连接域名（Free）」托管域名 DNS，将原域名商处的 NS 服务器改为 Cloudflare 分配的两条 `.ns.cloudflare.com`，等待状态变为 **Active**（SSL/TLS 模式建议为 `Full` 或 `Full (strict)`）。
-2. 在项目根目录执行（将 `palm.example.com` 换为你的子域名）：
-   ```powershell
-   .\artifacts\tools\cloudflared.exe tunnel login
-   .\artifacts\tools\cloudflared.exe tunnel create palmverify
-   .\artifacts\tools\cloudflared.exe tunnel route dns palmverify palm.example.com
-   ```
-3. 在 `demo.json` 中填写 `"public_url": "https://palm.example.com"` 和 `"tunnel_name": "palmverify"`，随后按[一键启动](#一键启动)运行应用。
-
-## 连接问题与手动方式
-
-- cloudflared 文件缺失，或使用 `--no-tunnel` 时，后端和控制台照常启动。可在「设备连接」中填写已有 HTTPS 入口。
-- Named Tunnel 启动后持续报 TLS 握手错误，并且节点地址是 `198.18.x.x` 时，检查代理软件的 TUN、Fake-IP 与 DNS 接管。在关闭相关接管后，可在管理员 PowerShell 运行 `ipconfig /flushdns`，再启动隧道。
-- 缺网或隧道异常会显示在连接面板，并保留本地控制台。查看终端日志确认 `Registered tunnel connection`。本机可以用 `/api/health` 检查后端。
-- `--no-browser` 可关闭自动打开浏览器。`--quick` 明确选择旧的临时隧道方式，启动器会从日志提取生成的域名并更新二维码。
-- 直接启动 API 的命令为 `python -s -m palmverify.api`，默认选择正式 MobileNetV2-GDC 和已有 DFG。此时自行维护隧道，手机仍通过电脑二维码配对。DINOv2 对照的显式模型组合见[开发指南](development.md#本地预训练-dinov2-试跑)。
-
-当前网页入口为电脑 `/` 和手机 `/scan`。录入通过任务下发与逐张拍摄接口完成。旧手动上传和单独扫码页面及其接口已移除。
-
-## 模块与接口
-
-修改前先读[仓库协作指南](../AGENTS.md)。本套演示使用一个 FastAPI 进程和一个手机连接。手机断线后会重连并恢复当前任务和已通过样本；电脑切换或取消任务会更新任务 ID，正在处理的旧照片随后作废。电脑可断开手机、轮换配对凭据并重新扫码。
-
-| 入口 | 职责 |
+| Symptom | Check |
 | --- | --- |
-| `palmverify.demo` | 启动 API、运行已有隧道、打开浏览器、同步隧道日志状态、退出清理子进程 |
-| `palmverify.studio` | 配对凭据、单手机会话、任务与样本状态、WebSocket 同步、照片处理与档案管理 |
-| `palmverify.verification` | 同一次裁剪的特征与调试预览、三样本融合、候选人排序 |
-| `web/workbench/`、`web/feature-map.js` | 电脑工作台源码与共用散点图交互 |
-| `web/scan.*`、`web/scan-people.*`、`web/camera.js` | 手机取景、旋转 ROI、质量检查与选帧、人员管理、逐张录入、自动及手动识别 |
-| `web/session.js` | 双端请求、连接重试、头像与结果卡片 |
-| `web/vendor/mediapipe/` | 固定 0.10.21 版本的 JS 与 SIMD / 非 SIMD WASM，上游许可随文件保存 |
+| Phone camera unavailable | Use the HTTPS origin in a standalone browser. Verify site permission and close any other active capture page. |
+| QR code missing | Confirm the HTTPS origin and running tunnel in **Devices**. For local use, choose **Use webcam**. |
+| Cloudflare error 1033 | Check the local console first, then the tunnel process, registered connections, DNS route and tunnel UUID. |
+| Tunnel connection retries | Inspect DNS and proxy settings. A proxy or TUN virtual network can change how the connector resolves edge addresses. |
+| Quick Tunnel returns 429 | Wait before retrying, or use a configured named tunnel. |
+| Tracking module fails to load | Verify that the host serves `web/vendor/mediapipe/` and the hand model. Run `python -m experiments.download_landmarker` and reopen the page. |
+| Scores change after upgrading | Verify model fingerprints, clear stale threshold overrides and re-enroll templates from different model versions. |
 
-| API | 用途 |
+## Session API
+
+The local console receives a control token. The QR code carries a pairing token. HTTP requests use bearer credentials and WebSocket setup uses a subprotocol. The active scanner receives an in-memory `scanner_key` per connection. Profile management requires `X-Scanner-Key`. Mobile task changes and deletions also carry `X-Task-Id`. A paired client can fetch the current result avatar with its pairing token.
+
+| Request | Purpose |
 | --- | --- |
-| `GET /api/studio/bootstrap` | 本机控制台获取控制凭据和初始状态 |
-| `GET /api/studio/state` | 按电脑或手机角色获取会话快照 |
-| `GET /api/studio/feature-map` | 电脑控制台读取录入照片、当前模板和最近一次识别的二维坐标 |
-| `WS /ws?client_id=...` | WebSocket 子协议传递配对凭据，服务端广播 `{type:"state", state:...}`，客户端定期发 `ping` |
-| `POST /api/studio/qr` | 控制台提交入口 URL，本机生成配对二维码 |
-| `POST /api/studio/connection` | 设置 HTTPS 入口域名 |
-| `GET /api/people`、`GET /api/people/{id}/avatar` | 按需读取人员列表、手别状态和头像 |
-| `POST /api/studio/enrollment` | 电脑或当前手机提交姓名、头像、手别及可选重录标记，返回对应角色的快照 |
-| `POST /api/studio/capture` | 手机提交 `photo`、`task_id`、`client_id`，录入时附加照片序号 `slot`（0、1、2），支持三张并发。重复提交同一位置返回 HTTP 409。需要补拍时返回 HTTP 422，附带原因及最新 `state`。 |
-| `POST /api/identify` | 单张照片识别。录入期间返回 HTTP 409，完成或取消录入后可用。 |
-| `DELETE /api/studio/samples/{sample_id}` | 删除当前采集中尚未保存的样本。手机需附加当前连接的 `?client_id=...` |
-| `POST /api/studio/identify-mode` | 取消当前采集并回到识别 |
-| `POST /api/studio/unpair` | 断开手机并轮换配对凭据 |
-| `DELETE /api/people/{id}` | 删除人物档案和全部手模板 |
-| `DELETE /api/people/{id}/hands/{side}` | 删除单手模板，保留人物档案 |
+| `GET /api/studio/bootstrap` | Local control token and initial state |
+| `GET /api/studio/state` | Role-specific session snapshot |
+| `GET /api/studio/feature-map` | Enrollment, template and latest query coordinates |
+| `WS /ws?client_id=...` | State broadcasts and client pings |
+| `POST /api/studio/qr` | Generate a pairing code |
+| `POST /api/studio/connection` | Set the mobile HTTPS origin |
+| `GET /api/people`, `GET /api/people/{id}/avatar` | Profiles, hand status and avatar |
+| `POST /api/studio/enrollment` | Create an enrollment or replacement task |
+| `POST /api/studio/capture` | Upload `photo`, `task_id`, `client_id` and a zero-based enrollment `slot` |
+| `POST /api/identify` | Identify one photo outside enrollment |
+| `DELETE /api/studio/samples/{sample_id}` | Remove an unsaved slot. Mobile requests include `client_id`. |
+| `POST /api/studio/identify-mode` | Cancel enrollment and return to identification |
+| `POST /api/studio/unpair` | Disconnect and rotate pairing credentials |
+| `DELETE /api/people/{id}` | Delete a profile and all enrolled hands |
+| `DELETE /api/people/{id}/hands/{side}` | Delete a single hand |
 
-HTTP 会话接口使用 Bearer 凭据，WebSocket 使用子协议传递凭据。二维码通过 URL 片段传入手机凭据，页面读取后移除片段并保存在当前站点存储中。控制凭据只由本机控制台取得。配对与采集进度保存在内存，人物资料和特征模板保存在 SQLite。
-
-录入快照中，`processing` 列出正在处理的照片序号，`samples` 按 `slot` 排列已提取特征的样本，`retakes` 按序号给出补拍原因。上传阶段由手机本地显示。HTTP 响应中的 `state` 与 WebSocket 广播使用同一递增序号 `sequence`。客户端只应用更新的快照，避免迟到的响应覆盖新任务或让手机停在上一次拍摄。WebSocket 关闭码 `4409` 表示已有采集页占用，`4401` 提示重新配对。
-
-手机快照只含连接与处理状态、任务提示、人员变更序号 `people_revision`、待录样本的 ROI 缩略图及本次结果。人员页打开时才按需读取名单，人员变更时自动刷新。录入完成或取消后释放待录样本，电脑保留最近一次结果的诊断预览。原始照片和调试图仅在内存中使用。
-
-手机管理请求在 Bearer 配对凭据之外，通过 `X-Scanner-Key` 提交当前 WebSocket 消息外层的 `scanner_key`。此密钥只保存在页面内存，每次连接重新生成，断开后失效。手机请求发起或取消录入、删除人员或手掌时还需通过 `X-Task-Id` 提交当前任务 ID。读取本次结果头像只需配对凭据。电脑端管理请求沿用控制凭据。
+Snapshots carry a monotonic `sequence`. Apply only newer snapshots. `processing` lists active slots, `samples` holds completed slots in order, and `retakes` describes failed slots. The scanner fetches profiles on demand and watches `people_revision`. HTTP 409 signals a conflicting or stale request. HTTP 422 can include a retake reason and updated state. WebSocket close codes 4409 and 4401 mean an active scanner already exists or pairing must be renewed.

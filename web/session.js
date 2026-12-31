@@ -1,7 +1,7 @@
 export const $ = id => document.getElementById(id);
-export const handName = side => side === "left" ? "左手" : "右手";
+export const handName = side => side === "left" ? "Left" : "Right";
 export const scoreText = value => Number.isFinite(value) ? value.toFixed(3) : "—";
-export const enrollmentPose = completed => ["掌心正对镜头", "稍微靠近", "稍微退回"][completed];
+export const enrollmentPose = completed => ["Face the camera", "Move closer", "Move back slightly"][completed];
 
 export async function api(path, token, options = {}) {
   const headers = new Headers(options.headers);
@@ -15,7 +15,7 @@ export async function api(path, token, options = {}) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = result.detail;
-    const error = new Error(typeof detail === "string" ? detail : detail?.message || "操作未完成，请稍后重试。");
+    const error = new Error(typeof detail === "string" ? detail : detail?.message || "Try again shortly.");
     error.status = response.status;
     error.state = result.state;
     throw error;
@@ -37,7 +37,7 @@ export function syncSession(token, role, onState, onConnection) {
   function connect() {
     if (stopped) return;
     let paired = false;
-    onConnection(false, "正在连接电脑…");
+    onConnection(false, "Connecting…");
     socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws?client_id=${clientId}`, ["palmverify", `token.${token}`]);
     socket.addEventListener("open", () => {
       lastSeen = Date.now();
@@ -55,7 +55,7 @@ export function syncSession(token, role, onState, onConnection) {
         if (!paired) {
           paired = true;
           retries = 0;
-          onConnection(true, "已连接");
+          onConnection(true, "Connected");
         }
       }
     });
@@ -65,10 +65,10 @@ export function syncSession(token, role, onState, onConnection) {
       if (stopped) return;
       if ([4401, 4409, 1008].includes(event.code)) {
         stopped = true;
-        onConnection(false, event.code === 4409 ? "已有采集页连接。请关闭旧页面后刷新，或在电脑端重新配对。" : "配对已过期，请在电脑端重新扫码。", true, event.code);
+        onConnection(false, event.code === 4409 ? "Another scanner is active. Close it and refresh, or pair again." : "Pairing expired. Rescan the code on the computer.", true, event.code);
         return;
       }
-      onConnection(false, "连接中断，正在重连…");
+      onConnection(false, "Reconnecting…");
       timer = setTimeout(connect, Math.min(8000, 1000 * 2 ** retries++));
     });
     socket.addEventListener("error", () => socket.close());
@@ -82,7 +82,7 @@ const avatarCache = new Map();
 export function avatarNode(person, token, className = "avatar", headers = {}) {
   const node = document.createElement("span");
   node.className = className;
-  node.textContent = person?.name?.slice(0, 1) || "掌";
+  node.textContent = person?.name?.slice(0, 1) || "P";
   if (person?.id && person.has_avatar) {
     let pending = avatarCache.get(person.id);
     if (!pending) {
@@ -107,25 +107,25 @@ export function resultCard(target, result, token, {showScore = true} = {}) {
   const matched = status === "matched" || status === "enrolled";
   target.append(avatarNode(matched ? result : null, token, "result-avatar"));
   const heading = document.createElement("h2");
-  heading.textContent = ({matched: result?.name, enrolled: `${result?.name}录入完成`,
-    sample: `已采集 ${result?.count} / 3 张`, unknown: "未匹配到已录入人物",
-    empty: "先录入第一位成员", idle: "等待手机拍摄", processing: "正在处理照片",
-    enrollment_wait: "等待手机采集", retry: "这张需要重拍"})[status] || "等待手机拍摄";
+  heading.textContent = ({matched: result?.name, enrolled: `${result?.name} enrolled`,
+    sample: `Captured ${result?.count} / 3`, unknown: "No matching profile",
+    empty: "Enroll someone first", idle: "Ready for capture", processing: "Processing",
+    enrollment_wait: "Waiting for phone", retry: "Retake this photo"})[status] || "Ready for capture";
   const detail = document.createElement("p");
   if (matched) {
     const side = document.createElement("span");
     side.className = "result-hand";
     side.textContent = handName(result.side);
     const value = document.createElement("span");
-    value.textContent = status === "enrolled" ? "已保存，可以刷掌识别" : showScore ? `相似度 ${scoreText(result.score)}` : "已匹配";
+    value.textContent = status === "enrolled" ? "Saved. Ready to scan" : showScore ? `Similarity ${scoreText(result.score)}` : "Matched";
     detail.append(side, " ", value);
   } else detail.textContent =
-    ({sample: "已收到照片，请按手机提示继续", empty: "在人员库发起录入",
-      processing: "电脑已收到照片，正在分析掌心", enrollment_wait: "在手机上开始采集这一张",
-      retry: result?.message})[status] || "对准掌心，稳住后自动识别";
+    ({sample: "Photo received. Continue on your phone", empty: "Add someone in People",
+      processing: "Analyzing palm", enrollment_wait: "Take this photo on your phone",
+      retry: result?.message})[status] || "Hold your palm steady";
   const time = document.createElement("span"); time.className = "result-time";
   time.hidden = !result?.timestamp;
-  if (result?.timestamp) time.textContent = new Date(result.timestamp).toLocaleTimeString("zh-CN", {hour12:false});
+  if (result?.timestamp) time.textContent = new Date(result.timestamp).toLocaleTimeString("en-US", {hour12:false});
   target.append(heading, detail, time);
 }
 
@@ -133,7 +133,7 @@ export async function setQRCode(image, url, token) {
   image.dataset.url = url;
   image.hidden = true;
   const response = await fetch("/api/studio/qr", {method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({url}),cache:"no-store"});
-  if (!response.ok) throw new Error("二维码生成失败，请确认已安装服务端依赖。");
+  if (!response.ok) throw new Error("QR code unavailable. Check server dependencies.");
   const blob = await response.blob();
   if (image.dataset.url !== url) return;
   if (image.dataset.blob) URL.revokeObjectURL(image.dataset.blob);

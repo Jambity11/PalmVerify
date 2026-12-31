@@ -1,4 +1,6 @@
 web/workbench-build/** linguist-generated=true
+web/workbench/index.html text eol=lf
+web/workbench-build/index.html text eol=lf
 docs/assets/matching/*.svg linguist-generated=true
 *.pt binary
 web/android/gradlew text eol=lf

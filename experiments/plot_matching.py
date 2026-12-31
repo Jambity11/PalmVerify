@@ -9,11 +9,11 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import PercentFormatter
 import numpy as np
 
-NAMES = ["原有固定阈值", "按误认率标定", "平衡错误率最小", "总体准确率最高",
-         "K-Means", "双高斯混合", "Otsu", "两类错误率接近"]
-MATCHERS = ["平均模板", "单张最高分", "前两张均分", "第一名与分差", "背景标准分", "逻辑回归",
-            "三张分数平均", "清晰度加权", "个体分数修正", "支持向量机", "随机森林",
-            "三近邻投票", "特征聚类中心", "密度聚类修正"]
+NAMES = ["Fixed threshold", "FAR calibration", "Min. balanced error", "Max. accuracy",
+         "K-Means", "Gaussian mixture", "Otsu", "Equal error"]
+MATCHERS = ["Mean template", "Best of three", "Top-two mean", "Score and margin", "Background z-score", "Logistic regression",
+            "Mean of scores", "Sharpness weights", "Per-hand calibration", "SVM", "Random forest",
+            "3-NN vote", "K-means centers", "DBSCAN centers"]
 INK, BLUE, AMBER, TEAL = "#163151", "#2164db", "#cc601d", "#008679"
 
 
@@ -23,72 +23,75 @@ def rows(path):
 
 
 def chart(title, subtitle, height=6.4):
-    fig = plt.figure(figsize=(12, height))
+    fig = plt.figure(figsize=(14, height))
     fig.text(.06, .91, title, fontsize=22, weight="bold")
-    fig.text(.06, .85, subtitle, fontsize=12, color="#4d6178")
+    fig.text(.06, .85, subtitle, fontsize=10, color="#4d6178")
     return fig
 
 
 def export(fig, path):
     fig.savefig(path.with_suffix(".png"), dpi=160, facecolor="white")
-    fig.savefig(path.with_suffix(".svg"), facecolor="white")
+    svg = path.with_suffix(".svg")
+    fig.savefig(svg, facecolor="white", metadata={"Date": None})
+    lines = svg.read_text(encoding="utf8").splitlines()
+    svg.write_text("\n".join(line.rstrip() for line in lines) + "\n", encoding="utf8")
     plt.close(fig)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, default=Path("artifacts/runs/open-set-v1"))
-    parser.add_argument("--font", default="Microsoft YaHei")
+    parser.add_argument("--font", default="DejaVu Sans")
     args = parser.parse_args()
     run = args.run
-    mpl.rcParams.update({"font.family":args.font, "text.color":INK, "axes.labelcolor":INK,
+    mpl.rcParams.update({"svg.hashsalt":"palmverify", "font.family":args.font, "text.color":INK, "axes.labelcolor":INK,
                          "xtick.color":INK, "ytick.color":INK, "axes.spines.top":False,
                          "axes.spines.right":False, "axes.edgecolor":"#b7c6d8", "axes.unicode_minus":False})
     policy = json.loads((run/"selection.json").read_text(encoding="utf8"))
     dist = [r for r in rows(run/"validation-predictions.csv") if r["policy"]=="T0" and r["score"]]
     fit = policy["fit"]
-    fig = chart("已登记与未登记查询的最高相似度", "验证集  /  40 只手  /  华为录入，华为和小米查询  /  仅统计成功裁剪的照片")
+    fig = chart("Top similarity scores for enrolled and unknown hands", "Validation  /  40 hands  /  Huawei gallery, Huawei and Xiaomi probes  /  Successful crops")
     ax = fig.add_axes([.08,.14,.86,.63])
     x = np.linspace(-.1, 1, 500)
     total = np.zeros_like(x)
-    for i, name, color in [(0,"未登记",AMBER),(1,"已登记",BLUE)]:
+    for i, name, color in [(0,"Unknown",AMBER),(1,"Enrolled",BLUE)]:
         scores = [float(r["score"]) for r in dist if int(r["registered"]) == i]
         ax.hist(scores,bins=np.linspace(-.1,1,56),weights=np.full(len(scores),1/len(dist)/.02),
-                alpha=.40,color=color,label=f"{name}  {len(scores)} 张")
+                alpha=.40,color=color,label=f"{name}  {len(scores)} images")
         var = fit["gmm_variance"][i]
         total += fit["gmm_weight"][i]*np.exp(-.5*(x-fit["gmm_mean"][i])**2/var)/np.sqrt(2*np.pi*var)
-    ax.plot(x,total,color=INK,lw=2,label="双高斯拟合")
+    ax.plot(x,total,color=INK,lw=2,label="Gaussian mixture")
     for code,color,style in [("T1",TEAL,"-"),("T4",BLUE,":"),("T5",AMBER,"--")]:
         t = policy["candidates"][code]["threshold"]
         ax.axvline(t,color=color,ls=style,lw=2,label=f"{NAMES[int(code[1:])]}  {t:.3f}")
     ax.legend(frameon=False,loc="upper right",fontsize=10)
-    ax.set(xlabel="最高余弦相似度", ylabel="概率密度", xlim=(-.1,1))
+    ax.set(xlabel="Top cosine similarity", ylabel="Density", xlim=(-.1,1))
     export(fig, run/"distribution")
 
-    fig = chart("阈值变动如何影响误认与漏识", "平均模板  /  验证集  /  漏识包含拒绝、错认和裁剪失败")
+    fig = chart("Trade-off between false accepts and missed matches", "Mean template  /  Validation  /  Misses include rejections, wrong matches and crop failures")
     ax = fig.add_axes([.09,.14,.84,.63])
     sweep = rows(run/"validation-curve.csv")
     ts = np.array([float(r["threshold"]) for r in sweep])
-    ax.plot(ts, [float(r["far"]) for r in sweep],color=AMBER,lw=2.6,label="未登记者误认率")
-    ax.plot(ts, [1-float(r["dir"]) for r in sweep],color=BLUE,lw=2.6,label="已登记者漏识率")
+    ax.plot(ts, [float(r["far"]) for r in sweep],color=AMBER,lw=2.6,label="False accept rate")
+    ax.plot(ts, [1-float(r["dir"]) for r in sweep],color=BLUE,lw=2.6,label="Miss rate")
     for code,color in [("T0",INK),("T1",TEAL)]:
         t = policy["candidates"][code]["threshold"]
         ax.axvline(t,color=color,ls="--",label=f"{NAMES[int(code[1:])]}  {t:.3f}")
     ax.yaxis.set_major_formatter(PercentFormatter(1))
-    ax.set(xlim=(.22,.62),ylim=(0,.5),xlabel="通过阈值",ylabel="查询占比")
+    ax.set(xlim=(.22,.62),ylim=(0,.5),xlabel="Threshold",ylabel="Share of probes")
     ax.legend(frameon=False,loc="upper right")
     ax.grid(axis="y",alpha=.18)
     export(fig, run/"tradeoff")
 
     table = rows(run/"results.csv")
-    for prefix,names,title in [("T",NAMES,"同一组相似度，八种阈值策略"),("M",MATCHERS,"各匹配方案的识别表现")]:
+    for prefix,names,title in [("T",NAMES,"Eight thresholds on the same scores"),("M",MATCHERS,"Identification by matching method")]:
         def series(split,metric):
             records = {r["policy"]:float(r[metric]) for r in table if r["split"]==split
                        and r["hands"]=="40" and r["device"]=="both"}
             return np.array([records[prefix+str(i)] for i in range(len(names))])
-        fig = chart(title,"40 只手  /  华为录入，双机型查询  /  蓝色为验证集，绿色为测试集，虚线为 2% 目标",7.6)
+        fig = chart(title,"40 hands  /  Two devices  /  Blue = validation, green = test, dashed line = 2% target",7.6)
         y = np.arange(len(names))
-        for j,(metric,heading) in enumerate([("dir","本人认对且通过率"),("far","未登记者误认率")]):
+        for j,(metric,heading) in enumerate([("dir","Correct identification rate"),("far","False accept rate")]):
             ax = fig.add_axes([.197+j*.415,.11,.345,.65])
             for split,offset,c in [("validation",-.205,BLUE),("test",.205,TEAL)]:
                 vals = series(split,metric)

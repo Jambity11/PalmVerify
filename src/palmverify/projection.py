@@ -89,7 +89,7 @@ class PalmProjection:
                 continue
             source = enrollment.get((person_id, side))
             if saved is not None:
-                photos = [{"name": f"照片 {index}", "xy": xy} for index, xy in enumerate(saved.tolist(), 1)]
+                photos = [{"name": f"Photo {index}", "xy": xy} for index, xy in enumerate(saved.tolist(), 1)]
             else:
                 photos = source["photos"] if source and feature_digest(feature) == source["digest"] else []
             color = reference_colors.get(person_id)

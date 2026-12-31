@@ -52,6 +52,6 @@ export function subscribe(token: string, onState: (state: Snapshot) => void, onC
   return syncSession(token, 'controller', onState, onConnection)
 }
 
-export const handName = (side?: Side) => side === 'left' ? '左手' : side === 'right' ? '右手' : '—'
+export const handName = (side?: Side) => side === 'left' ? 'Left' : side === 'right' ? 'Right' : '—'
 export const scoreText = (score?: number) => score !== undefined && Number.isFinite(score) ? score.toFixed(3) : '—'
-export const timeText = (timestamp: string) => new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
+export const timeText = (timestamp: string) => new Date(timestamp).toLocaleTimeString('en-US', { hour12: false })

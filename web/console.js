@@ -6,7 +6,7 @@ let avatarPreset = "cat", toastTimer, peoplePage = 0, managedId, enrollmentPerso
 let editing = false, submitting = false;
 const peoplePageSize = 5;
 const form = $("enrollment-form");
-const names = {cat:"小猫",dog:"小狗",rabbit:"兔子",fox:"狐狸",panda:"熊猫",bear:"小熊"};
+const names = {cat:"Cat",dog:"Dog",rabbit:"Rabbit",fox:"Fox",panda:"Panda",bear:"Bear"};
 
 function toast(text) {
   $("toast").textContent = text; $("toast").hidden = false;
@@ -38,7 +38,7 @@ for (const [key, name] of Object.entries(names)) {
 }
 $("person-avatar").addEventListener("change", () => {
   const file = $("person-avatar").files[0]; if (!file) return;
-  if (file.size > 3 * 1024 * 1024) { feedback("头像请选择 3 MB 以内的图片。", true); $("person-avatar").value = ""; return; }
+  if (file.size > 3 * 1024 * 1024) { feedback("Choose an image up to 3 MB .", true); $("person-avatar").value = ""; return; }
   avatarPreset = null; if (avatarUrl) URL.revokeObjectURL(avatarUrl);
   $("avatar-preview").src = avatarUrl = URL.createObjectURL(file);
   for (const choice of $("avatar-choices").children) choice.setAttribute("aria-pressed", "false");
@@ -52,8 +52,8 @@ function updateHandAction(person = enrollmentPerson()) {
   const side = form.elements.namedItem("side").value;
   const replacing = person?.sides.includes(side) || person?.outdated_sides?.includes(side);
   $("replace-note").hidden = !replacing;
-  const action = replacing ? "开始重录" : person ? "开始补录" : "开始录入";
-  $("send-task").textContent = side ? action + handName(side) : "开始手机录入";
+  const action = replacing ? "Replace" : person ? "Add hand" : "Enroll";
+  $("send-task").textContent = side ? action + handName(side) : "Start enrollment";
 }
 
 function updateProfile() {
@@ -72,7 +72,7 @@ function updateProfile() {
     const recorded = Boolean(person?.sides.includes(side));
     status.hidden = !person;
     status.dataset.recorded = String(recorded);
-    status.textContent = recorded ? "已录入" : person?.outdated_sides?.includes(side) ? "需重录" : "待录入";
+    status.textContent = recorded ? "Enrolled" : person?.outdated_sides?.includes(side) ? "Update" : "Empty";
   }
   updateHandAction(person);
 }
@@ -94,7 +94,7 @@ function prepareHand(person, side) {
 function setEditing(open) {
   editing = open;
   form.hidden = !open;
-  $("enrollment-heading").textContent = open ? enrollmentPersonId ? "为已有人员录入" : "新建人物" : "掌纹录入";
+  $("enrollment-heading").textContent = open ? enrollmentPersonId ? "Existing person" : "New person" : "Enroll palm";
   $("close-enrollment").hidden = !open;
   const enrolling = state?.task.mode === "enroll";
   $("enrollment-panel").hidden = !open && !enrolling;
@@ -115,20 +115,20 @@ function renderPersonControls() {
     const recorded = person.sides.includes(side) || outdated;
     const hand = document.createElement("div"); hand.className = "person-hand";
     const label = document.createElement("span"); label.className = "hand-tag"; label.dataset.recorded = String(recorded);
-    label.textContent = `${handName(side)} ${outdated ? "需重录" : recorded ? "已录入" : "待录入"}`;
+    label.textContent = `${handName(side)} ${outdated ? "Update" : recorded ? "Enrolled" : "Empty"}`;
     const actions = document.createElement("div"); actions.className = "person-actions";
-    actions.append(makeButton(recorded ? "重录" : "录入", () => prepareHand(person, side)));
+    actions.append(makeButton(recorded ? "Replace" : "Enroll", () => prepareHand(person, side)));
     if (recorded) {
-      actions.append(makeButton("删除", async () => {
-        if (confirm(`删除${person.name}的${handName(side)}模板？`)) {
+      actions.append(makeButton("Delete", async () => {
+        if (confirm(`Delete ${person.name} / ${handName(side)} template?`)) {
           await api(`/api/people/${person.id}/hands/${side}`, token, {method:"DELETE"});
         }
       }, "button quiet danger"));
     }
     hand.append(label, actions); controls.append(hand);
   }
-  const removePerson = makeButton("删除人物", async () => {
-    if (confirm(`删除${person.name}的档案和全部掌纹？`)) {
+  const removePerson = makeButton("Delete profile ", async () => {
+    if (confirm(`Delete ${person.name} and all hand data?`)) {
       await api(`/api/people/${person.id}`, token, {method:"DELETE"});
       $("person-dialog").close();
     }
@@ -146,9 +146,9 @@ function renderPeople() {
     }
     if (enrollmentPersonId && !enrollmentPerson()) {
       enrollmentPersonId = undefined;
-      if (editing) { setEditing(false); toast("该人物档案已删除，请重新选择。"); }
+      if (editing) { setEditing(false); toast("Profile removed. Choose another."); }
     }
-    $("people-count").textContent = `${state.people.length} 人`;
+    $("people-count").textContent = `${state.people.length} people`;
     if ($("person-dialog").open) renderPersonControls();
     updateProfile();
     renderPeoplePage();
@@ -159,7 +159,7 @@ function renderPeopleSelection() {
   const person = state.people.find(candidate => candidate.id === selectedPersonId);
   const summary = $("people-selection");
   summary.hidden = !person;
-  summary.textContent = person ? person.sides.length ? `已选中 ${person.name}` : `${person.name} 暂无可定位的掌纹` : "";
+  summary.textContent = person ? person.sides.length ? `Selected  ${person.name}` : `${person.name} No samples to highlight` : "";
   for (const row of $("people-list").querySelectorAll(".person-row")) {
     if (row.dataset.person === selectedPersonId) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
@@ -186,21 +186,21 @@ function renderPeoplePage() {
   $("people-next").disabled = peoplePage === pages - 1;
   $("people-list").replaceChildren();
   if (!state.people.length) {
-    const empty = document.createElement("p"); empty.className = "helper"; empty.textContent = "还没有人物档案。"; $("people-list").append(empty);
+    const empty = document.createElement("p"); empty.className = "helper"; empty.textContent = "No profiles yet."; $("people-list").append(empty);
   }
   const start = peoplePage * peoplePageSize;
   for (const person of state.people.slice(start, start + peoplePageSize)) {
     const entry = document.createElement("div"); entry.className = "person-entry";
     const row = makeButton(person.name, () => selectPerson(person.id, true), "person-row");
     row.dataset.person = person.id;
-    row.setAttribute("aria-label", `在图中定位 ${person.name}`);
-    const manage = makeButton("管理", () => {
+    row.setAttribute("aria-label", `Locate  ${person.name}`);
+    const manage = makeButton("Manage", () => {
       selectPerson(person.id);
       managedId = person.id;
       renderPersonControls();
       $("person-dialog").showModal();
     }, "person-manage");
-    manage.setAttribute("aria-label", `管理 ${person.name} 的掌纹`);
+    manage.setAttribute("aria-label", `Manage ${person.name}  templates`);
     manage.setAttribute("aria-haspopup", "dialog");
     const meta = document.createElement("span"); meta.className = "person-meta";
     const name = document.createElement("strong"); name.textContent = person.name; name.title = person.name;
@@ -209,8 +209,8 @@ function renderPeoplePage() {
       const outdated = person.outdated_sides?.includes(side);
       const recorded = person.sides.includes(side) || outdated;
       const label = document.createElement("span"); label.className = "hand-tag"; label.dataset.recorded=String(recorded);
-      label.textContent = `${handName(side)} ${outdated ? "需重录" : recorded ? "✓" : "—"}`;
-      label.setAttribute("aria-label", `${handName(side)}${outdated ? "需重录" : recorded ? "已录入" : "待录入"}`);
+      label.textContent = `${handName(side)} ${outdated ? "Update" : recorded ? "✓" : "—"}`;
+      label.setAttribute("aria-label", `${handName(side)}: ${outdated ? "Update" : recorded ? "Enrolled" : "Empty"}`);
       hands.append(label);
     }
     meta.append(name, hands);
@@ -246,14 +246,14 @@ function renderSamples() {
     const sample = state.samples.find(s => s.slot === index);
     const item = document.createElement("div"); item.className = "sample-item";
     if (sample) {
-      const image = document.createElement("img"); image.src = sample.debug.roi; image.alt = `第 ${index+1} 张掌心 ROI`;
-      const remove = makeButton("重拍", () => api(`/api/studio/samples/${sample.id}`, token, {method:"DELETE"}), "");
+      const image = document.createElement("img"); image.src = sample.debug.roi; image.alt = `Shot ${index+1} crop ROI`;
+      const remove = makeButton("Retake", () => api(`/api/studio/samples/${sample.id}`, token, {method:"DELETE"}), "");
       remove.disabled = state.busy; item.append(image, remove);
     } else {
       const placeholder = document.createElement("span"); placeholder.className = "sample-placeholder";
-      const number = document.createElement("strong"); number.textContent = `第 ${index + 1} 张`;
+      const number = document.createElement("strong"); number.textContent = `Shot ${index + 1}`;
       const label = document.createElement("span");
-      label.textContent = state.processing.includes(index) ? "处理中" : state.retakes[index] ? "需补拍" : "待拍";
+      label.textContent = state.processing.includes(index) ? "Processing" : state.retakes[index] ? "Retake" : "Pending";
       placeholder.append(number, label); item.append(placeholder);
     }
     $("samples").append(item);
@@ -274,23 +274,23 @@ function renderDebug(result) {
     const track = document.createElement("div"); track.className="score-track";
     const fill = document.createElement("div"); fill.className="score-fill"; fill.style.width=`${(candidate.score+1)*50}%`;
     const threshold = document.createElement("span"); threshold.className="threshold-line"; threshold.style.left=`${((result.threshold??state.threshold)+1)*50}%`;
-    threshold.title=`阈值 ${scoreText(result.threshold??state.threshold)}`; track.append(fill, threshold);
+    threshold.title=`Threshold ${scoreText(result.threshold??state.threshold)}`; track.append(fill, threshold);
     row.append(label,track);
     if (candidate.sample_scores) {
       const scores = document.createElement("p");
       scores.className = "helper";
       scores.textContent = candidate.sample_scores.map((value, i) =>
-        `第 ${i+1} 张 ${scoreText(value)}${candidate.best_sample === i+1 ? "（最高）" : ""}`).join("　");
+        `Shot ${i+1} ${scoreText(value)}${candidate.best_sample === i+1 ? " (best)" : ""}`).join(" ");
       row.append(scores);
     }
     $("top-candidates").append(row);
   }
   const scale = document.createElement("div"); scale.className="score-scale";
   if (result?.top_k?.length) {
-    for (const text of ["−1", "0", "1 · 红线为阈值"]) { const label=document.createElement("span"); label.textContent=text; scale.append(label); }
+    for (const text of ["−1", "0", "1 · Red line = threshold"]) { const label=document.createElement("span"); label.textContent=text; scale.append(label); }
     $("top-candidates").append(scale);
-  } else { const p=document.createElement("p"); p.className="helper"; p.textContent=result?.status==="empty"?"人员库暂无可比较的掌纹。":"拍摄识别后显示候选人分数。"; $("top-candidates").append(p); }
-  $("debug-timing").textContent = debug ? `定位与裁剪 ${debug.crop_ms} ms · 特征提取 ${debug.embedding_ms} ms · 服务端处理 ${result.server_ms} ms` : "";
+  } else { const p=document.createElement("p"); p.className="helper"; p.textContent=result?.status==="empty"?"No enrolled palms to compare.":"Scan to see scores."; $("top-candidates").append(p); }
+  $("debug-timing").textContent = debug ? `Crop ${debug.crop_ms} ms · Embedding ${debug.embedding_ms} ms · Server time ${result.server_ms} ms` : "";
 }
 
 function renderMatchScore(result) {
@@ -298,8 +298,8 @@ function renderMatchScore(result) {
     Number.isFinite(result.score) && Number.isFinite(result.threshold);
   $("match-score").hidden = !scored;
   if (!scored) return;
-  $("match-score-value").textContent = `${result.status === "matched" ? "相似度" : "最高分"} ${scoreText(result.score)}`;
-  $("match-threshold").textContent = `阈值 ${scoreText(result.threshold)}`;
+  $("match-score-value").textContent = `${result.status === "matched" ? "Similarity" : "Top score"} ${scoreText(result.score)}`;
+  $("match-threshold").textContent = `Threshold ${scoreText(result.threshold)}`;
   const position = value => `${(Math.max(-1, Math.min(1, value)) + 1) * 50}%`;
   $("match-score-fill").style.width = position(result.score);
   $("match-threshold-marker").style.left = position(result.threshold);
@@ -312,22 +312,22 @@ function render(next) {
   state = next;
   if (projectionChanged && document.body.dataset.view === "work") void refreshFeatureMap(token);
   for (const id of ["phone-status", "card-phone-status"]) {
-    $(id).textContent = state.phone_connected ? "采集端已连接" : "等待采集端连接";
+    $(id).textContent = state.phone_connected ? "Connected" : "Waiting for a device";
     $(id).dataset.connected = String(state.phone_connected);
   }
   $("pair-card").dataset.connected = String(state.phone_connected);
   $("unpair").hidden = !state.phone_connected;
   $("open-local-scanner").href = state.local_scanner_url || "/scan";
   $("tunnel-status").textContent = state.tunnel.message;
-  $("model-info").textContent = `特征模型 ${state.model}`;
-  $("threshold-info").textContent = `当前识别阈值 ${scoreText(state.threshold)}`;
+  $("model-info").textContent = `Encoder ${state.model}`;
+  $("threshold-info").textContent = `Threshold ${scoreText(state.threshold)}`;
   const enrolling = state.task.mode === "enroll";
-  $("mode-label").textContent = enrolling ? "录入状态" : "刷掌识别";
+  $("mode-label").textContent = enrolling ? "Enrollment" : "Identify";
   form.hidden = !editing;
   $("enrollment-panel").hidden = !editing && !enrolling;
   $("enrollment-progress").hidden = editing || !enrolling;
   $("task-label").textContent = enrolling ? `${state.task.name} · ${handName(state.task.side)}` : "";
-  $("task-count").textContent = `已处理 ${state.samples.length} / 3 张${state.phone_connected ? "" : " · 等待手机连接"}`;
+  $("task-count").textContent = `Ready ${state.samples.length} / 3${state.phone_connected ? "" : " · Waiting for device"}`;
   $("new-person").disabled = state.busy || submitting;
   $("close-enrollment").disabled = submitting;
   $("send-task").disabled = state.busy || submitting;
@@ -342,7 +342,7 @@ function render(next) {
     renderMatchScore(result);
   }
   $("session-notice").textContent = result ? "" : state.notice;
-  $("timing").textContent = Number.isFinite(result?.server_ms) ? `后端 ${Math.round(result.server_ms)} ms` : "";
+  $("timing").textContent = Number.isFinite(result?.server_ms) ? `Server ${Math.round(result.server_ms)} ms` : "";
   $("copy-link").disabled = !state.phone_url;
   $("tunnel-status").dataset.status = state.tunnel.status;
   if (configuredOrigin !== state.public_url) {
@@ -355,14 +355,14 @@ function render(next) {
     $("qr-message").hidden = false;
     $("phone-link").hidden = !address;
     if (address) {
-      $("qr-message").textContent="正在准备二维码…";
+      $("qr-message").textContent="Preparing QR code…";
       setQRCode($("pair-qr"), address, token).then(()=> {
         if (qrAddress === address) $("qr-message").hidden=true;
       }).catch(error=> { if (qrAddress === address) $("qr-message").textContent=error.message; });
       $("phone-link").href = address; $("phone-link").textContent = `${state.public_url}/scan`;
     } else {
       $("phone-link").removeAttribute("href"); $("phone-link").textContent="";
-      $("qr-message").textContent="暂未设置 HTTPS 域名；可直接点下方「电脑摄像头采集」，或展开设置填写域名。";
+      $("qr-message").textContent="Set up the HTTPS domain or select Use webcam below.";
     }
   }
 }
@@ -370,7 +370,7 @@ function render(next) {
 form.addEventListener("submit", async event => {
   event.preventDefault();
   if (submitting || !state || state.busy) return;
-  if (state?.task.mode === "enroll" && state.samples.length && !confirm("切换采集任务将清空当前尚未保存的样本，继续吗？")) return;
+  if (state?.task.mode === "enroll" && state.samples.length && !confirm("Discard unsaved samples and switch tasks?")) return;
   const person = enrollmentPerson();
   const side = form.elements.namedItem("side").value;
   const data = new FormData(); data.set("side",side);
@@ -389,7 +389,7 @@ form.addEventListener("submit", async event => {
         const response = await fetch(`/assets/avatars/${preset}.png`);
         if (!response.ok) throw new Error();
         data.set("avatar",await response.blob(),`${preset}.png`);
-      } catch { feedback("头像加载失败，请刷新页面或选择上传头像。",true); return; }
+      } catch { feedback("Avatar unavailable. Reload or upload a photo.",true); return; }
     }
     const next = await api("/api/studio/enrollment",token,{method:"POST",body:data});
     render(next);
@@ -401,17 +401,17 @@ form.addEventListener("submit", async event => {
 });
 
 async function identifyMode() {
-  if (state?.task.mode==="enroll" && state.samples.length && !confirm("结束这次采集并清空未保存样本？")) return;
+  if (state?.task.mode==="enroll" && state.samples.length && !confirm("End enrollment and discard unsaved samples?")) return;
   try { render(await api("/api/studio/identify-mode",token,{method:"POST"})); feedback(""); }
   catch(error) { toast(error.message); }
 }
 $("cancel-task").addEventListener("click",identifyMode);
 $("copy-link").addEventListener("click",async()=> {
-  try { await navigator.clipboard.writeText(state.phone_url); toast("手机配对链接已复制。"); }
-  catch { toast("请选中二维码下方的入口链接复制。"); }
+  try { await navigator.clipboard.writeText(state.phone_url); toast("Pairing link copied."); }
+  catch { toast("Copy the link below the QR code."); }
 });
 $("unpair").addEventListener("click",async()=> {
-  if (!confirm("断开当前手机并生成新的配对二维码？正在采集的样本会清空。")) return;
+  if (!confirm("Disconnect this phone and issue a new QR code? Pending samples will be lost.")) return;
   try { await api("/api/studio/unpair",token,{method:"POST"}); } catch(error) { toast(error.message); }
 });
 $("connection-form").addEventListener("submit",async event=> {
@@ -422,7 +422,7 @@ $("connection-form").addEventListener("submit",async event=> {
 $("view-toggle").addEventListener("click",()=> {
   const demo = document.body.dataset.view !== "demo";
   document.body.dataset.view = demo ? "demo":"work";
-  $("view-toggle").textContent = demo ? "工作台模式":"演示模式";
+  $("view-toggle").textContent = demo ? "Console":"Present";
   $("view-toggle").setAttribute("aria-pressed",String(demo));
   if (!demo && token) void refreshFeatureMap(token);
 });
@@ -437,6 +437,6 @@ try {
 } catch(error) {
   $("session-notice").textContent=error.message; feedback(error.message,true);
   $("send-task").disabled=true; $("copy-link").disabled=true;
-  $("qr-message").textContent="本地服务连接失败，请查看启动终端。";
-  $("pca-status").textContent="本地服务暂未连接。";
+  $("qr-message").textContent="Connection failed. Check the server log.";
+  $("pca-status").textContent="Server offline.";
 }

@@ -109,10 +109,10 @@ class DoubleFingerGapNet(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.maxpool(self.relu(self.bn1(self.conv1(x))))
-        c1 = self.layer1(x)  # 64x64
-        c2 = self.layer2(c1)  # 32x32
-        c3 = self.layer3(c2)  # 16x16
-        c4 = self.layer4(c3)  # 8x8
+        c1 = self.layer1(x)  #64x64
+        c2 = self.layer2(c1)  #32x32
+        c3 = self.layer3(c2)  #16x16
+        c4 = self.layer4(c3)  #8x8
 
         p4 = self.lat4(c4)
         p3 = self.smooth3(self.lat3(c3) + F.interpolate(p4, size=c3.shape[-2:], mode="bilinear", align_corners=False))
@@ -177,12 +177,13 @@ def dfg_corners_from_points(
 ) -> np.ndarray:
     """Validate predicted [p5, p6, pc] keypoints and compute exact official double-finger-gap ROI quad."""
     if float(np.min(confs)) < conf_threshold:
-        raise error_cls("请在画面中只放一只完整、清晰的手掌，然后重拍。")
+        raise error_cls("Show one complete, clearly visible palm.")
+    # The gap centers set rotation and scale. The palm point checks the crop direction.
     vec = p6 - p5
     unit_len = float(np.linalg.norm(vec))
     side = 2.5 * unit_len
     if not math.isfinite(side) or side < 48.0:
-        raise error_cls("手掌在照片里太小，请靠近一些重拍。")
+        raise error_cls("Move closer.")
     x_axis = vec / unit_len
     y_axis = np.array([-x_axis[1], x_axis[0]], dtype=np.float64)
     mid = 0.5 * (p5 + p6)
@@ -192,7 +193,7 @@ def dfg_corners_from_points(
     pc_y = float(np.dot(rel, y_axis)) / unit_len
     pc_x = float(np.dot(rel, x_axis)) / unit_len
     if not (0.95 <= pc_y <= 2.65 and abs(pc_x) <= 0.65):
-        raise error_cls("请将手掌正对镜头并伸开手指。")
+        raise error_cls("Face the camera with fingers spread.")
 
     center = mid + 1.75 * unit_len * y_axis
     half = 1.25 * unit_len
@@ -210,7 +211,7 @@ def dfg_corners_from_points(
         or np.any(corners[:, 1] < -tol)
         or np.any(corners[:, 1] > h + tol)
     ):
-        raise error_cls("掌心太靠近画面边缘，请把整只手放进画面。")
+        raise error_cls("Center the entire palm.")
     return corners
 
 

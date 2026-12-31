@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en-US">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f1f6ff"><title>PalmVerify · 电脑控制台</title>
+  <meta name="theme-color" content="#f1f6ff"><title>PalmVerify · Desktop console</title>
   <link rel="icon" href="/assets/brand/palm-48.png" type="image/png" sizes="48x48">
   <link rel="apple-touch-icon" href="/assets/brand/palm-192.png">
   <link rel="stylesheet" href="/assets/studio.css?v=android-app">
@@ -11,130 +11,130 @@
 </head>
 <body class="desktop" data-view="work">
   <header class="studio-header">
-    <a class="studio-brand" href="/"><img src="/assets/brand/palm-192.png" alt="" width="40" height="40"><span>PalmVerify<small>掌纹工作台</small></span></a>
+    <a class="studio-brand" href="/"><img src="/assets/brand/palm-192.png" alt="" width="40" height="40"><span>PalmVerify<small>Palm console</small></span></a>
     <div class="header-actions">
-      <span id="phone-status" class="connection-state" data-connected="false">等待采集端连接</span>
-      <button id="view-toggle" class="button quiet" aria-pressed="false">演示模式</button>
+      <span id="phone-status" class="connection-state" data-connected="false">Waiting for a device</span>
+      <button id="view-toggle" class="button quiet" aria-pressed="false">Present</button>
     </div>
   </header>
   <main class="console-layout">
     <aside class="panel people-panel">
-      <div class="section-heading"><h1>人员库</h1><span id="people-count" class="tag">0 人</span></div>
-      <button id="new-person" class="button primary full" type="button" disabled>＋ 录入人物</button>
-      <div id="people-list" class="people-list"><p class="helper">正在读取人员库…</p></div>
-      <nav id="people-pages" class="people-pages" aria-label="人员库分页" hidden>
-        <button id="people-prev" class="button quiet">上一页</button><span id="people-page" aria-live="polite"></span><button id="people-next" class="button quiet">下一页</button>
+      <div class="section-heading"><h1>People</h1><span id="people-count" class="tag">0 people</span></div>
+      <button id="new-person" class="button primary full" type="button" disabled>＋ Add person</button>
+      <div id="people-list" class="people-list"><p class="helper">Loading profiles…</p></div>
+      <nav id="people-pages" class="people-pages" aria-label="People pages" hidden>
+        <button id="people-prev" class="button quiet">Previous</button><span id="people-page" aria-live="polite"></span><button id="people-next" class="button quiet">Next</button>
       </nav>
       <p id="people-selection" class="helper people-selection" aria-live="polite" hidden></p>
-      <p class="credits"><a href="/assets/avatars/README.md">头像来源与许可</a></p>
+      <p class="credits"><a href="/assets/avatars/README.md">Avatar credits</a></p>
     </aside>
-    <section class="display-column" aria-label="识别与录入">
+    <section class="display-column" aria-label="Scan and enroll">
       <section class="display-panel">
-        <div class="display-toolbar"><h2 id="mode-label">刷掌识别</h2><button id="open-debug" class="button quiet" type="button" aria-haspopup="dialog">查看诊断</button></div>
+        <div class="display-toolbar"><h2 id="mode-label">Identify</h2><button id="open-debug" class="button quiet" type="button" aria-haspopup="dialog">Diagnostics</button></div>
         <div id="main-result" class="result-card" aria-live="polite"></div>
         <div id="match-score" class="match-score" hidden>
           <div class="candidate-label"><strong id="match-score-value"></strong><span id="match-threshold"></span></div>
           <div class="score-track" aria-hidden="true"><div id="match-score-fill" class="score-fill"></div><span id="match-threshold-marker" class="threshold-line"></span></div>
           <div class="score-scale" aria-hidden="true"><span>−1</span><span>+1</span></div>
         </div>
-        <div class="display-bottom"><span id="session-notice">正在连接本地服务…</span><span id="timing" class="timing"></span></div>
+        <div class="display-bottom"><span id="session-notice">Connecting to server…</span><span id="timing" class="timing"></span></div>
       </section>
       <section id="enrollment-panel" class="panel enrollment-panel" hidden>
-        <div class="section-heading"><h2 id="enrollment-heading">掌纹录入</h2><button id="close-enrollment" class="text-button" type="button" hidden>收起表单</button></div>
+        <div class="section-heading"><h2 id="enrollment-heading">Enroll palm</h2><button id="close-enrollment" class="text-button" type="button" hidden>Hide form</button></div>
         <form id="enrollment-form" hidden>
           <fieldset id="profile-fields">
             <div id="selected-profile" class="selected-profile" hidden></div>
             <div id="new-person-fields">
-              <label for="person-name">姓名 / 昵称</label><input id="person-name" maxlength="40" placeholder="填写人物姓名" autocomplete="off" required>
+              <label for="person-name">Name</label><input id="person-name" maxlength="40" placeholder="Enter a name" autocomplete="off" required>
               <div class="avatar-fields">
-                <span class="avatar-caption">头像</span>
-                <div id="avatar-choices" class="avatar-choices" role="group" aria-label="选择卡通头像"></div>
-                <label class="avatar-upload" for="person-avatar"><img id="avatar-preview" src="/assets/avatars/cat.png" alt="已选头像"><span>上传头像</span><input id="person-avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>
+                <span class="avatar-caption">Avatar</span>
+                <div id="avatar-choices" class="avatar-choices" role="group" aria-label="Choose an avatar"></div>
+                <label class="avatar-upload" for="person-avatar"><img id="avatar-preview" src="/assets/avatars/cat.png" alt="Selected avatar"><span>Upload</span><input id="person-avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>
               </div>
             </div>
             <fieldset id="hand-picker" class="hand-picker">
-              <legend>采集手别</legend>
+              <legend>Hand</legend>
               <div class="hand-picker-row">
-                <span class="hand-picker-title" aria-hidden="true">采集手别</span>
+                <span class="hand-picker-title" aria-hidden="true">Hand</span>
                 <div class="hand-options">
                   <label class="hand-option">
                     <input id="hand-left" type="radio" name="side" value="left" required>
-                    <span>左手</span><small id="hand-left-status" hidden></small>
+                    <span>Left</span><small id="hand-left-status" hidden></small>
                   </label>
                   <label class="hand-option">
                     <input id="hand-right" type="radio" name="side" value="right" required>
-                    <span>右手</span><small id="hand-right-status" hidden></small>
+                    <span>Right</span><small id="hand-right-status" hidden></small>
                   </label>
                 </div>
               </div>
             </fieldset>
-            <p id="replace-note" class="helper replace-note" hidden>重录成功后将更新这只手的掌纹模板。</p>
+            <p id="replace-note" class="helper replace-note" hidden>Saving will replace the existing template.</p>
           </fieldset>
-          <button id="send-task" class="button primary full" type="submit">开始手机录入</button>
+          <button id="send-task" class="button primary full" type="submit">Start enrollment</button>
         </form>
         <p id="form-message" class="feedback" role="status" hidden></p>
         <div id="enrollment-progress" class="task-progress" hidden>
-          <div class="section-heading"><strong id="task-label"></strong><button id="cancel-task" class="text-button">取消采集</button></div>
+          <div class="section-heading"><strong id="task-label"></strong><button id="cancel-task" class="text-button">Cancel</button></div>
           <p id="task-count" class="helper"></p>
           <div id="samples" class="sample-strip"></div>
-          <p class="helper">在手机上点快门拍摄三张，每拍一张，稍微换个角度。</p>
+          <p class="helper">Take three photos, changing the angle slightly each time.</p>
         </div>
       </section>
       <section class="pca-panel" aria-labelledby="pca-title">
-            <div class="section-heading"><div><h2 id="pca-title">掌纹特征分布</h2><p id="pca-count" class="helper"></p></div>
-              <div id="pca-tools" class="pca-tools" aria-label="图表视图控制" hidden>
-                <button id="pca-zoom-out" class="button secondary" type="button" aria-label="缩小">−</button>
-                <button id="pca-zoom-in" class="button secondary" type="button" aria-label="放大">＋</button>
-                <button id="pca-reset" class="button quiet" type="button">复位</button>
+            <div class="section-heading"><div><h2 id="pca-title">Palm features</h2><p id="pca-count" class="helper"></p></div>
+              <div id="pca-tools" class="pca-tools" aria-label="Chart controls" hidden>
+                <button id="pca-zoom-out" class="button secondary" type="button" aria-label="Zoom out">−</button>
+                <button id="pca-zoom-in" class="button secondary" type="button" aria-label="Zoom in">＋</button>
+                <button id="pca-reset" class="button quiet" type="button">Reset</button>
               </div>
             </div>
-            <p id="pca-status" class="helper" role="status">正在读取 PCA 坐标…</p>
+            <p id="pca-status" class="helper" role="status">Loading PCA coordinates…</p>
             <div id="pca-content" hidden>
               <p id="pca-query" class="pca-query" aria-live="polite"></p>
               <div class="pca-layout">
                 <div class="pca-figure">
-                  <div id="pca-plot" class="pca-plot" role="group" tabindex="0" aria-label="掌纹特征 PCA 散点图" aria-describedby="pca-instructions">
+                  <div id="pca-plot" class="pca-plot" role="group" tabindex="0" aria-label="Palm features PCA scatter plot" aria-describedby="pca-instructions">
                     <div id="pca-grid" aria-hidden="true"></div><div id="pca-points"></div>
                   </div>
                   <div class="pca-axes"><span id="pca-pc1"></span><span id="pca-pc2"></span></div>
                 </div>
                 <div class="pca-key">
-                  <div class="pca-symbols"><span>● 录入样本</span><span>★ 平均中心</span><span>◆ 查询</span></div>
-                  <div id="pca-legend" class="pca-legend" aria-label="人员图例"></div>
+                  <div class="pca-symbols"><span>● Samples</span><span>★ Mean</span><span>◆ Probe</span></div>
+                  <div id="pca-legend" class="pca-legend" aria-label="Legend"></div>
                 </div>
               </div>
-              <p id="pca-instructions" class="helper pca-note">滚轮缩放 · 拖动平移 · 点选人物</p>
+              <p id="pca-instructions" class="helper pca-note">Scroll to zoom · Drag to pan · Select person</p>
             </div>
       </section>
     </section>
       <dialog id="debug-panel" class="panel debug-panel" aria-labelledby="debug-title">
-        <div class="section-heading"><h2 id="debug-title">识别诊断</h2><form method="dialog"><button class="button quiet">关闭</button></form></div>
+        <div class="section-heading"><h2 id="debug-title">Diagnostics</h2><form method="dialog"><button class="button quiet">Close</button></form></div>
         <div class="debug-content">
-          <div class="debug-settings"><span id="model-info">模型加载中</span><span id="threshold-info"></span></div>
+          <div class="debug-settings"><span id="model-info">Loading model</span><span id="threshold-info"></span></div>
           <div class="debug-images">
-            <figure><div class="debug-image-frame"><img id="debug-original" alt="后端在上传原图上检测到的关键点与 ROI" hidden><span>拍摄后查看原图</span></div><figcaption>上传原图 · 后端关键点与裁剪范围</figcaption></figure>
-            <figure><div class="debug-image-frame roi-frame"><img id="debug-roi" alt="后端实际使用的 224×224 掌心 ROI" hidden><span>实际掌心 ROI</span></div><figcaption>后端实际裁剪 · 224 × 224</figcaption></figure>
+            <figure><div class="debug-image-frame"><img id="debug-original" alt="Detected landmarks and ROI" hidden><span>Preview after capture</span></div><figcaption>Input photo · Keypoints and crop</figcaption></figure>
+            <figure><div class="debug-image-frame roi-frame"><img id="debug-roi" alt="Actual 224×224 Palm ROI" hidden><span>Palm ROI</span></div><figcaption>Server crop · 224 × 224</figcaption></figure>
           </div>
-          <div class="section-heading"><h3>Top-3 候选人</h3><span class="helper">每人取其左右手最高分</span></div>
-          <div id="top-candidates" class="candidates"><p class="helper">识别后显示候选人分数。</p></div>
+          <div class="section-heading"><h3>Top-3 Candidates</h3><span class="helper">Best hand per person</span></div>
+          <div id="top-candidates" class="candidates"><p class="helper">Scan to see candidate scores.</p></div>
           <p id="debug-timing" class="helper"></p>
         </div>
       </dialog>
       <dialog id="person-dialog" class="panel person-dialog" aria-labelledby="managed-person">
-        <div class="section-heading"><h2 id="managed-person">管理掌纹</h2><form method="dialog"><button class="button quiet">关闭</button></form></div>
+        <div class="section-heading"><h2 id="managed-person">Manage hands</h2><form method="dialog"><button class="button quiet">Close</button></form></div>
         <div id="person-controls"></div>
       </dialog>
   <aside id="pair-card" class="panel pair-card" aria-labelledby="pair-title">
-    <div class="section-heading"><h2 id="pair-title">扫码连接</h2></div>
-    <p id="card-phone-status" class="connection-state" data-connected="false">等待连接</p>
-    <div class="pair-qr"><img id="pair-qr" alt="手机扫码配对 PalmVerify" hidden><p id="qr-message">正在准备二维码…</p></div>
-    <p class="pair-instruction">配对后手机可管理人员，请仅用可信设备扫码。</p>
+    <div class="section-heading"><h2 id="pair-title">Pair device</h2></div>
+    <p id="card-phone-status" class="connection-state" data-connected="false">Waiting</p>
+    <div class="pair-qr"><img id="pair-qr" alt="Scan to pair PalmVerify" hidden><p id="qr-message">Preparing QR code…</p></div>
+    <p class="pair-instruction">Paired devices can manage profiles. Only pair a trusted device.</p>
     <a id="phone-link" class="phone-link" target="_blank" rel="noopener noreferrer"></a>
     <p id="tunnel-status" class="helper" role="status"></p>
-    <div class="pair-actions"><button id="copy-link" class="button secondary" disabled>复制配对链接</button><button id="unpair" class="button secondary" hidden>断开并重新配对</button><a id="open-local-scanner" class="button quiet" href="/scan" target="_blank" rel="noopener noreferrer">电脑摄像头采集</a></div>
-    <details id="connection-settings" class="connection-settings"><summary>设置手机 HTTPS 入口</summary>
-      <form id="connection-form"><label for="public-url">HTTPS 入口域名</label><input id="public-url" type="url" placeholder="https://palm.example.com" autocomplete="url" required><button class="button secondary full" type="submit">更新本次入口</button></form>
-      <p class="helper">填写正在使用的通道域名。使用期间保持电脑服务与通道运行。</p>
+    <div class="pair-actions"><button id="copy-link" class="button secondary" disabled>Copy link</button><button id="unpair" class="button secondary" hidden>Pair again</button><a id="open-local-scanner" class="button quiet" href="/scan" target="_blank" rel="noopener noreferrer">Use webcam</a></div>
+    <details id="connection-settings" class="connection-settings"><summary>Mobile HTTPS URL</summary>
+      <form id="connection-form"><label for="public-url">HTTPS host</label><input id="public-url" type="url" placeholder="https://palm.example.com" autocomplete="url" required><button class="button secondary full" type="submit">Update URL</button></form>
+      <p class="helper">Enter the active domain. Keep the server and tunnel running.</p>
     </details>
   </aside>
   </main>

@@ -8,10 +8,10 @@ function element(tag, text, className) {
 }
 
 function handStatus(person, side) {
-  if (person.fused_sides?.includes(side)) return ["仅均值", "recorded"];
-  if (person.sides.includes(side)) return ["已录入", "recorded"];
-  if (person.outdated_sides?.includes(side)) return ["需重录", "outdated"];
-  return ["待录入", ""];
+  if (person.fused_sides?.includes(side)) return ["Mean only", "recorded"];
+  if (person.sides.includes(side)) return ["Enrolled", "recorded"];
+  if (person.outdated_sides?.includes(side)) return ["Update", "outdated"];
+  return ["Empty", ""];
 }
 
 // Resize a camera roll photo locally before attaching it to the enrollment.
@@ -62,7 +62,7 @@ export function setupDirectory({token, session, snapshot}) {
     const {task, samples, processing, busy} = snapshot();
     $("ongoing").hidden = !enrolling() || page === "people-confirm";
     $("ongoing-label").textContent = enrolling()
-      ? `${task.name}（${handName(task.side)}）已处理 ${samples.length} / 3 张，处理中 ${processing.length} 张` : "";
+      ? `${task.name} (${handName(task.side)}) ${samples.length} / 3 ready, processing ${processing.length}` : "";
     $("add-person").disabled = enrolling() || busy;
     $("cancel-enroll").disabled = busy;
     for (const button of $("person-detail").querySelectorAll("button")) button.disabled = enrolling() || busy;
@@ -71,15 +71,15 @@ export function setupDirectory({token, session, snapshot}) {
   function showList() {
     selected = null;
     $("person-detail").replaceChildren();
-    show("directory", "人员管理");
+    show("directory", "People");
     drawList();
   }
 
   function drawList() {
     const query = search.value.trim().toLocaleLowerCase();
     const visible = people.filter(person => person.name.toLocaleLowerCase().includes(query));
-    $("people-count").textContent = visible.length ? (query ? `找到 ${visible.length} 人` : `已登记 ${visible.length} 人`)
-      : query ? "没有找到该姓名" : "人员库为空，点「新增人员」录入第一只手。";
+    $("people-count").textContent = visible.length ? (query ? `Found ${visible.length} people` : `Enrolled ${visible.length} people`)
+      : query ? "No matches" : "No profiles yet. Tap Add person to start.";
     const rows = visible.map(person => {
       const row = element("button", "", "person-row");
       row.type = "button";
@@ -102,7 +102,7 @@ export function setupDirectory({token, session, snapshot}) {
     const id = ++loadId;
     $("retry-people").hidden = true;
     error.textContent = "";
-    $("people-count").textContent = "正在读取人员库…";
+    $("people-count").textContent = "Loading profiles…";
     try {
       const list = await api("/api/people", token, {headers: headers()});
       if (id !== loadId || !panel.open) return;
@@ -127,36 +127,36 @@ export function setupDirectory({token, session, snapshot}) {
     profile.append(portrait(person), element("strong", person.name));
     target.replaceChildren(profile);
     if (person.fused_sides?.length) {
-      target.append(element("p", "标有「仅均值」的手仍可识别，重录后可逐张比对。", "directory-hint"));
+      target.append(element("p", "Mean-only templates still work. Enroll again for per-photo matching.", "directory-hint"));
     }
     for (const side of ["left", "right"]) {
       const row = element("div", "", "hand-record"), label = element("strong", handName(side));
       const [status, style] = handStatus(person, side);
       label.append(element("small", status, style));
-      const record = element("button", style ? "重录" : "录入");
-      const who = `${person.name}的${handName(side)}`;
+      const record = element("button", style ? "Replace" : "Enroll");
+      const who = `${person.name} / ${handName(side)}`;
       record.setAttribute("aria-label", record.textContent + who);
       record.onclick = () => {
         const enroll = () => begin({person_id: person.id, side, replace: Boolean(style)});
-        if (style) confirm("重录掌纹", `重录${who}？三张照片通过后才会替换旧掌纹。`, "开始重录", enroll, false);
+        if (style) confirm("Replace palm", `Replace ${who}? This replaces the template after three photos pass.`, "Replace", enroll, false);
         else enroll();
       };
       row.append(label, record);
       if (style) {
-        const remove = element("button", "删除", "danger");
-        remove.setAttribute("aria-label", "删除" + who);
-        remove.onclick = () => confirm("删除掌纹", `删除${who}掌纹？人员档案会保留，删除后需重新录入。`,
-          "删除掌纹", () => removeRecord(person.id + "/hands/" + side));
+        const remove = element("button", "Delete", "danger");
+        remove.setAttribute("aria-label", "Delete" + who);
+        remove.onclick = () => confirm("Delete palm", `Delete ${who}? The profile will remain. Enroll again to restore access.`,
+          "Delete palm", () => removeRecord(person.id + "/hands/" + side));
         row.append(remove);
       }
       target.append(row);
     }
-    const remove = element("button", "删除人员", "danger");
+    const remove = element("button", "Delete person", "danger");
     remove.id = "remove-person";
-    remove.onclick = () => confirm("删除人员", `将永久删除「${person.name}」的档案、头像和全部掌纹。`,
-      "删除人员", () => removeRecord(person.id));
+    remove.onclick = () => confirm("Delete person", `Permanently delete ${person.name}, including the avatar and all templates?`,
+      "Delete person", () => removeRecord(person.id));
     target.append(remove);
-    show("person-detail", "掌纹管理");
+    show("person-detail", "Manage palms");
   }
 
   function confirm(heading, message, label, action, destructive = true) {
@@ -181,7 +181,7 @@ export function setupDirectory({token, session, snapshot}) {
       const result = await api(path, token, {method, headers: headers(), body, signal: AbortSignal.timeout(20000)});
       if (panel.open && connection === session().scannerKey) return result;
     } catch (e) {
-      error.textContent = e.name === "TimeoutError" ? "请求超时，请核对采集进度后重试。" : e.message;
+      error.textContent = e.name === "TimeoutError" ? "Request timed out. Check progress and retry." : e.message;
       panel.querySelector(".directory-body").scrollTop = 0;
     } finally {
       panel.removeAttribute("aria-busy");
@@ -214,7 +214,7 @@ export function setupDirectory({token, session, snapshot}) {
     avatar = null;
     $("new-avatar").value = "";
     $("clear-avatar").hidden = true;
-    $("avatar-preview").textContent = Array.from(name.value.trim())[0] || "姓";
+    $("avatar-preview").textContent = Array.from(name.value.trim())[0] || "A";
     form.querySelector("[type=submit]").disabled = false;
   }
   $("choose-avatar").onclick = () => $("new-avatar").click();
@@ -237,19 +237,19 @@ export function setupDirectory({token, session, snapshot}) {
       $("avatar-preview").replaceChildren(image);
       $("clear-avatar").hidden = false;
     } catch {
-      if (id === avatarId) error.textContent = "头像读取失败，请选择 JPG、PNG 或 WebP 图片。";
+      if (id === avatarId) error.textContent = "Invalid avatar. Choose a JPG, PNG or WebP image.";
     } finally {
       if (id === avatarId) form.querySelector("[type=submit]").disabled = false;
     }
   };
   name.oninput = () => {
     name.setCustomValidity("");
-    if (!avatar) $("avatar-preview").textContent = Array.from(name.value.trim())[0] || "姓";
+    if (!avatar) $("avatar-preview").textContent = Array.from(name.value.trim())[0] || "A";
   };
   form.onsubmit = event => {
     event.preventDefault();
     if (!name.value.trim()) {
-      name.setCustomValidity("请填写姓名或昵称");
+      name.setCustomValidity("Enter a name");
       name.reportValidity();
       return;
     }
@@ -259,10 +259,10 @@ export function setupDirectory({token, session, snapshot}) {
     form.reset();
     name.setCustomValidity("");
     resetAvatar();
-    show("person-create", "新增人员");
+    show("person-create", "Add person");
     name.focus();
   }
-  const cancelEnrollment = () => confirm("取消录入", "将清空本次未保存的照片，已有档案保留。", "取消录入", async () => {
+  const cancelEnrollment = () => confirm("Cancel enrollment", "Discard unsaved photos? Existing profiles will remain.", "Cancel enrollment", async () => {
     const next = await change("/api/studio/identify-mode", "POST");
     if (next) {
       session().applyState(next);

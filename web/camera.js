@@ -19,7 +19,7 @@ export function palmGeometry(points, width, height) {
   const knuckles = [5, 9, 13, 17].map(i => pixels[i]);
   const across = [pixels[17][0] - pixels[5][0], pixels[17][1] - pixels[5][1]];
   const palmWidth = Math.hypot(...across);
-  if (!Number.isFinite(palmWidth) || palmWidth < 1) return { error: "请将手掌正对镜头" };
+  if (!Number.isFinite(palmWidth) || palmWidth < 1) return { error: "Face your palm toward the camera" };
   const down = [-across[1] / palmWidth, across[0] / palmWidth];
   const middle = [0, 1].map(axis => knuckles.reduce((sum, p) => sum + p[axis], 0) / 4);
   const distance = (pixels[0][0] - middle[0]) * down[0] + (pixels[0][1] - middle[1]) * down[1];
@@ -31,9 +31,9 @@ export function palmGeometry(points, width, height) {
     center.map((value, axis) => value + half * (x * right[axis] + y * down[axis])));
   const captureScale = Math.min(1, 1280 / Math.max(width, height));
   let error = "";
-  if (palmWidth * captureScale < 48 || palmWidth < Math.min(width, height) * .13) error = "再靠近一点";
-  else if (Math.abs(distance) < .35 * palmWidth) error = "手掌放平，掌心朝向镜头";
-  else if (corners.some(([x, y]) => x < 0 || y < 0 || x >= width || y >= height)) error = "掌心靠边了，请移到画面中央";
+  if (palmWidth * captureScale < 48 || palmWidth < Math.min(width, height) * .13) error = "Move closer";
+  else if (Math.abs(distance) < .35 * palmWidth) error = "Flatten your hand";
+  else if (corners.some(([x, y]) => x < 0 || y < 0 || x >= width || y >= height)) error = "Center your palm";
   return { center, half, corners, right, down, palmWidth, error };
 }
 
@@ -105,8 +105,8 @@ function pixelQuality(context) {
     brightness += gray[i];
   }
   brightness /= gray.length;
-  if (brightness < 45) return {message: "把手移到光线更亮的位置"};
-  if (brightness > 235) return {message: "避开掌心上的强光"};
+  if (brightness < 45) return {message: "Move to brighter light"};
+  if (brightness > 235) return {message: "Avoid glare"};
 
   let contrast = 0;
   for (let y = 1; y < size - 1; y++) {
@@ -117,7 +117,7 @@ function pixelQuality(context) {
     }
   }
   const sharpness = contrast / ((size - 2) ** 2);
-  if (sharpness < 14) return {message: "画面偏模糊，请稳住手掌"};
+  if (sharpness < 14) return {message: "Hold still"};
   // Rank only valid frames. Clipping the sharpness gain limits the effect of noise.
   const detail = Math.min(1, Math.log2(sharpness / 14) / 4);
   const exposure = 1 - Math.abs(brightness - 140) / 95;

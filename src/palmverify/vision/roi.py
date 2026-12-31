@@ -36,10 +36,10 @@ def decode_image(data: bytes) -> Image.Image:
     try:
         with Image.open(BytesIO(data)) as image:
             if image.format not in {"JPEG", "PNG", "WEBP"}:
-                raise CaptureError("请选择 JPG、PNG 或 WebP 照片。")
+                raise CaptureError("Choose a JPG, PNG or WebP image.")
             return ImageOps.exif_transpose(image).convert("RGB")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise CaptureError("照片读取失败，请换一张清晰的照片。") from exc
+        raise CaptureError("Image unreadable. Try a clearer photo.") from exc
 
 
 def palm_corners(points: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -49,13 +49,13 @@ def palm_corners(points: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     across = knuckles[-1] - knuckles[0]
     palm_width = np.linalg.norm(across)
     if palm_width < 48:
-        raise CaptureError("手掌在照片里太小，请靠近一些重拍。")
+        raise CaptureError("Move closer.")
     across = across / palm_width
     palmward = np.array([-across[1], across[0]])
     knuckle_center = knuckles.mean(axis=0)
     wrist_distance = np.dot(wrist - knuckle_center, palmward)
     if abs(wrist_distance) < 0.35 * palm_width:
-        raise CaptureError("请将手掌正对镜头并伸开手指。")
+        raise CaptureError("Face the camera with fingers spread.")
     if wrist_distance < 0:
         palmward = -palmward
     rightward = np.array([palmward[1], -palmward[0]])
@@ -69,7 +69,7 @@ def palm_corners(points: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     top_right = center + half_side * (rightward - palmward)
     corners = np.stack([top_left, bottom_left, bottom_right, top_right])
     if np.any(corners < 0) or np.any(corners >= np.array(size)):
-        raise CaptureError("掌心太靠近画面边缘，请把整只手放进画面。")
+        raise CaptureError("Center the entire palm.")
     return corners
 
 
@@ -168,14 +168,14 @@ class PalmCropper:
                     crop_error = exc
         if crop_error:
             raise crop_error
-        raise CaptureError("请在画面中只放一只完整、清晰的手掌，然后重拍。")
+        raise CaptureError("Show one complete, clearly visible palm.")
 
     def landmarks(self, image: Image.Image) -> np.ndarray | None:
         frame = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=np.array(image))
         with self.lock:
             result = self.detector.detect(frame)
         if len(result.hand_landmarks) > 1:
-            raise CaptureError("请在画面中只放一只完整、清晰的手掌，然后重拍。")
+            raise CaptureError("Show one complete, clearly visible palm.")
         if not result.hand_landmarks:
             return None
         points = np.array([(point.x, point.y) for point in result.hand_landmarks[0]])

@@ -1,66 +1,43 @@
-# 系统架构
+# System architecture
 
-电脑控制台、手机刷掌器和 Python 后端构成完整应用。启动与配对见[双端使用与配对](phone-console.md)，代码入口见[开发指南](development.md)。
+One FastAPI process serves the desktop console at `/` and the camera page at `/scan`. A session connects one active scanner to the desktop. Both clients can start enrollment and manage people. The server sends different views of the same session to each client. See [pairing and the session API](phone-console.md).
 
-## 双端分工
-
-| 组件 | 职责 |
-| --- | --- |
-| 电脑 `/` | 显示配对二维码，填写人物信息、下发录入任务、管理人员、展示识别结果及调试图 |
-| 手机 `/scan` | 管理人员、发起录入、本地追踪与选帧、自动或手动识别、显示任务进度和结果 |
-| FastAPI | 会话配对、任务状态、图片处理、模型推理、模板匹配及双端结果同步 |
-| SQLite | 持久保存人物信息、头像和每只手的特征模板 |
-
-当前使用单个 FastAPI 进程维护一个采集端会话。视频留在手机上，每次采集只上传一张 JPEG。
-
-## 视觉流程
-
-手机保留实时视频，后端接收选定的单帧。录入和识别共用同一套裁剪与特征模型。
+## Visual pipeline
 
 ```mermaid
 flowchart LR
-    A["手机取景<br/>MediaPipe 引导"] -->|单张 JPEG| B["DFG 定位<br/>几何对齐"]
-    B -->|224 × 224 ROI| C["MobileNetV2-GDC<br/>512 维特征"]
-    C -->|录入| D["三张两两比对"]
-    D -->|一致| E[("掌纹模板库")]
-    D -->|不一致| F["提示补拍"]
-    C -->|识别| G["逐张比对<br/>取最高分"]
-    E --> G
-    G --> H{"达到识别阈值？"}
-    H -->|是| I["姓名与手别"]
-    H -->|否| J["未匹配"]
+  A["Camera and MediaPipe guide"] -->|JPEG| B["DFG landmarks and alignment"]
+  B -->|224 x 224 ROI| C["MobileNetV2-GDC embedding"]
+  C -->|Enroll| D["Check three pairs"]
+  D -->|Consistent| E[("Templates")]
+  D -->|Conflict| F["Retake a photo"]
+  C -->|Identify| G["Compare samples and keep the best score"]
+  E --> G
+  G --> H{"Meets threshold?"}
+  H -->|Yes| I["Person and hand"]
+  H -->|No| J["No match"]
 ```
 
+1. **Guide the capture.** MediaPipe Web predicts 21 hand landmarks locally. The page draws a rotating guide and checks position, scale, angle, light and sharpness. Video and preview landmarks stay on the capture device. The server receives one JPEG per selected frame.
+2. **Locate and align the palm.** The DFG (double-finger-gap) detector uses a ResNet18-FPN backbone. It resizes and pads the image to 256 × 256 and estimates the centers of two pairs of finger-gap markers plus a palm reference point. Geometric checks reject unreliable detections. The cropper uses these points to align a 224 × 224 ROI. Diagnostics show the crop the server actually used.
+3. **Extract features.** MobileNetV2-GDC maps the ROI to a normalized 512-dimensional vector. ArcFace supervises identity learning during training. Inference uses the embedding directly.
+4. **Identify or reject.** Compare the query with enrolled samples from the same model version. Score each hand by its best sample and compare the highest score with the validation threshold.
 
-1. **手机取景提示**：本地 MediaPipe Web 预测 21 个手部关键点，绘制随手掌旋转的 ROI 引导框，检查位置、大小、角度、亮度和清晰度。JS、WASM 和模型从项目本地加载。
-2. **后端定位裁剪**：DFG 模型使用 ResNet18-FPN，将照片缩放填充至 256×256，预测两组双指缝的中心和一个掌心参照点。程序进行几何校验，再按课程参考脚本的规则对齐并裁出 224×224 ROI。
-3. **后端提取特征**：MobileNetV2-GDC 将 ROI 转换为 512 维归一化特征。ArcFace 用于训练阶段的身份学习。
-4. **后端匹配**：查询特征与同模型版本的登记模板计算余弦相似度，按阈值返回匹配或未识别结果。
+The service checks model fingerprints and crop versions against calibration metadata. The normal configuration uses `artifacts/dfg_detector.pt`. The `--detector` option also supports a compatible MediaPipe setup. DINOv2 and LBP serve as experimental baselines.
 
-手机引导框与后端实际裁剪分别计算，调试面板显示后端真正使用的 ROI。后端可通过 `--detector` 选择定位器；自动选择时优先加载 `artifacts/dfg_detector.pt`，再回退至 MediaPipe。DINOv2、LBP 保留为对照实验入口。
+## Enrollment and identification
 
-定位器、特征模型及标定报告组成一套配置。服务启动时核对裁剪版本和两个模型的文件指纹；模型或裁剪方式改变后，使用验证集重新标定。数据和协议见[数据与评估](data-and-evaluation.md)。
+The operator selects a name, avatar and hand. Each of the three slots opens a separate camera view. Tapping the shutter closes the view and starts the upload. The user can open the next slot immediately. Camera tracks are released between photos. The page can retain the tracking model for up to a minute.
 
-## 登记和识别
+The server associates each upload with a task and slot. Each model runs serially, but cropping one photo can overlap with encoding another. Once all features arrive, the server checks every pair for consistency. If two samples agree, it can keep the pair and request a retake. If all pairs disagree, it keeps the first slot. A single database transaction saves the three vectors and their normalized mean. Replacement leaves the old template intact until the new samples pass.
 
-**登记时**，在电脑或[已配对手机](phone-console.md#手机管理人员)上填写人物信息、选择头像和手别，发起采集任务。手机显示三张照片的录入清单，点拍摄按钮后进入取景，实时检查掌心位置、亮度和清晰度。绿框出现后点快门，手机截取一张当前画面，立即关闭相机并返回清单。上传和处理在后台继续，用户可以进入下一张的拍摄。录入期间追踪模型在两次拍摄间最多保留一分钟，空闲时释放摄像头。三张都保存后回到手机首页。
+For automatic identification the phone selects a good frame during a stable interval of about 650 ms. After a result, the user removes the hand for about 650 ms to trigger a new scan. Turning off **Auto scan** enables manual capture. The console groups the top three candidates by person, keeping the best hand per person. The `sample_scores` array follows capture order. `best_sample` starts at 1 and breaks ties in favor of the earliest sample.
 
-服务端按任务和照片序号接收最多三张照片。裁剪模型和特征模型各自串行执行，后一张的裁剪可以与前一张的特征提取重叠。收齐三个特征后，按照片序号检查同手一致性。检查失败时优先保留一对相符样本，若三对都不相符则保留第一张。全部通过后，系统在同一事务中写入三个独立特征及其归一化平均向量，保存成功后自动回到识别模式。重录期间保留原模板，取消或切换任务会丢弃旧任务的待录样本和迟到结果。
+## Session and persistence
 
-同手检查使用独立的[录入阈值](data-and-evaluation.md#三张照片的录入检查)。完成后释放待录样本，电脑保留最近处理的诊断预览。
+- A task change invalidates late uploads. Temporary disconnections can recover the in-memory enrollment state. Restarting the server requires pairing again.
+- SQLite stores names, avatars, hand templates and model versions. Older rows without `samples` keep their mean vector. Re-enrolling creates three samples.
+- With a PCA basis available, the server also records the projected sample points and basis fingerprint. The plot helps inspect matches. Scoring uses all 512 dimensions.
+- Capture previews and diagnostic images stay in session memory. The scanner receives a limited result, while the desktop can inspect candidates and diagnostics.
 
-**识别时**，在手机首页点「开始识别」进入取景。默认在约 650 毫秒的稳定期内自动选取质量最高的一帧，关闭「自动识别」可手动抓取当前帧。返回识别结果后，自动模式等待连续约 650 毫秒未检测到手掌再接受下一次刷掌。后端复用相同视觉流程，与当前模型版本下的全部模板比较，选取最高分并按阈值判定。调试 Top-3 按人物聚合，每人取其左右手最高分。电脑端的三样本候选包含按录入顺序排列的 `sample_scores` 和从 1 开始的 `best_sample`。同分时标记最早录入的一张。匹配成功时，分布图按人员、手别、样本序号定位圆点。手机端的识别结果只返回最终判定和相应的展示信息。
-
-默认从 `capture_report.matching.json` 加载 M1。系统对每只手的三份特征分别计算余弦相似度并取最高值，再按报告中的识别阈值判定。旧库自动增加可空的 `samples` 字段，已有融合模板使用单向量打分，重录后使用三份特征。完整结果及取舍见[实时识别](data-and-evaluation.md#实时识别)。
-
-## 会话与持久化
-
-电脑从本机引导接口取得控制凭据，手机从二维码取得配对凭据。HTTP 使用 Bearer 凭据，WebSocket 用子协议传递凭据并同步状态。详细接口见[模块与接口](phone-console.md#模块与接口)。
-
-- 任务 ID 用于识别当前录入任务；任务切换后作废在途的旧任务照片。
-- 短暂断线后采集端重连，可恢复当前内存中的任务进度。
-- 配对状态、采集中照片及调试预览保留在内存。后端重启后重新扫码。
-- 人物、头像、特征模板写入 SQLite。已配置 PCA 时，录入完成还会与模板一起保存三张样本的二维坐标及坐标轴指纹。拍摄原图和调试图仅用于当前会话展示。
-- 模板附带定位与特征模型版本，切换模型后重新采集模板。
-
-离线评估与在线应用共用 `vision/` 的裁剪、预处理和特征逻辑。后续模型改进集中在这些模块，应用接口保持稳定。
+The serving and evaluation paths share the [vision code](../src/palmverify/vision/) and [scoring functions](../src/palmverify/matching.py). See the [data guide](data-and-evaluation.md) before altering either pipeline.

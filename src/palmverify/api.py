@@ -43,9 +43,9 @@ class BrowserAssets(StaticFiles):
 def photo_bytes(photo: UploadFile, limit: int = MAX_UPLOAD) -> bytes:
     data = photo.file.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(413, f"照片大于 {limit // (1024 * 1024)} MB，请缩小后再上传。")
+        raise HTTPException(413, f"Image exceeds {limit // (1024 * 1024)} MB. Reduce its size.")
     if not data:
-        raise HTTPException(422, "请选择一张手掌照片。")
+        raise HTTPException(422, "Select a palm photo.")
     return data
 
 
@@ -121,13 +121,13 @@ def create_app(
     def person_avatar(person_id: str):
         image = app.state.verifier.store.avatar(person_id)
         if image is None:
-            raise HTTPException(404, "头像不存在。")
+            raise HTTPException(404, "Avatar not found.")
         return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.post("/api/identify")
     def identify(photo: Photo):
         if app.state.studio.task["mode"] == "enroll":
-            raise HTTPException(409, "请先完成或取消本次录入，再进行识别。")
+            raise HTTPException(409, "Finish or cancel enrollment before scanning.")
         try:
             return app.state.verifier.identify(photo_bytes(photo, 4 * 1024 * 1024))
         except CaptureError as exc:

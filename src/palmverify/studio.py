@@ -24,7 +24,7 @@ def public_origin(value: str) -> str:
     parsed = urlsplit(value.strip())
     if (parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password
             or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
-        raise ValueError("手机入口请填写 HTTPS 域名，例如 https://palm.example.com")
+        raise ValueError("Enter an HTTPS domain such as https://palm.example.com")
     return f"https://{parsed.netloc}"
 
 
@@ -66,8 +66,8 @@ class Studio:
         self.recognition_history: deque[dict] = deque(maxlen=7)
         self.projection: PalmProjection | None = None
         self.projected_capture: tuple[str, list[float]] | None = None
-        self.notice = "等待手机扫码连接。"
-        self.tunnel = {"status": "external", "message": "可使用一键启动器，或保持已有隧道运行。"}
+        self.notice = "Waiting for a scan."
+        self.tunnel = {"status": "external", "message": "Use the launcher or keep your existing tunnel running."}
         self.verifier = None
 
     def role(self, token: str) -> str | None:
@@ -83,7 +83,7 @@ class Studio:
         authorization = request.headers.get("authorization", "")
         actual = self.role(authorization.removeprefix("Bearer "))
         if actual is None or (role is not None and actual != role):
-            raise HTTPException(401, "配对已过期，请在电脑控制台重新扫码。")
+            raise HTTPException(401, "Pairing expired. Scan the new QR code.")
         return actual
 
     def phone_id(self) -> str | None:
@@ -96,12 +96,12 @@ class Studio:
         # Only the live scanner receives this extra key, never a QR link or HTTP snapshot.
         key = request.headers.get("x-scanner-key", "")
         if not key or not key.isascii() or not compare_digest(key, self.manager_key) or self.phone_id() is None:
-            raise HTTPException(403, "请在当前已连接的采集页管理人员。")
+            raise HTTPException(403, "Manage people on the paired device.")
         if change:
             if self.busy or request.headers.get("x-task-id") != self.task["id"]:
-                raise HTTPException(409, "采集进度已更新，请核对当前任务后重试。")
+                raise HTTPException(409, "Capture progress changed. Check the task and retry.")
             if self.task["mode"] == "enroll" and request.url.path != "/api/studio/identify-mode":
-                raise HTTPException(409, "请先完成或取消本次录入。")
+                raise HTTPException(409, "Finish or cancel enrollment first.")
         return role
 
     def state(self, *, controller: bool = False) -> dict:
@@ -126,7 +126,7 @@ class Studio:
             "local_scanner_url": f"/scan#pair={self.phone_token}",
             "public_url": self.public_url, "notice": self.notice,
             "tunnel": self.tunnel if self.public_url == self.managed_url else {
-                "status": "manual", "message": "已切换为手动入口，请确认对应通道已运行。",
+                "status": "manual", "message": "Using a manual URL. Check that the tunnel is running.",
             },
             "latest": self.latest, "people": self.verifier.people(),
             "threshold": self.verifier.identify_threshold, "matching": self.verifier.matching,
@@ -171,7 +171,7 @@ class Studio:
         kept_slots = {s["slot"] for s in keep}
         for sample in self.samples:
             if sample["slot"] not in kept_slots:
-                self.retakes[sample["slot"]] = "掌纹差异较大，请用同一只手补拍。"
+                self.retakes[sample["slot"]] = "Retake this photo using the same hand."
         self.samples = keep
 
     def identify_mode(self):
@@ -197,7 +197,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                         person_id = (studio.latest or {}).get("id")
                         result_avatar = person_id and request.method == "GET" and path == f"/api/people/{person_id}/avatar"
                         if path == "/api/identify":
-                            raise HTTPException(403, "请从手机采集页提交照片。")
+                            raise HTTPException(403, "Upload from the paired capture page.")
                         if not result_avatar:
                             studio.require_manager(request)
             except HTTPException as exc:
@@ -214,7 +214,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
     @app.get("/api/studio/bootstrap")
     async def bootstrap(request: Request):
         if not local_console(request):
-            raise HTTPException(403, "请在电脑本机打开 http://127.0.0.1:8000 控制台，再用手机扫码。")
+            raise HTTPException(403, "Open http://127.0.0.1:8000 on the host and scan the QR code.")
         return {"controller_token": studio.controller_token, "state": studio.state(controller=True)}
 
     @app.get("/api/studio/state")
@@ -247,7 +247,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         url = str(body.get("url", ""))
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or len(url) > 2048:
-            raise HTTPException(422, "请填写有效的 HTTPS 地址。")
+            raise HTTPException(422, "Enter a valid HTTPS URL.")
         import qrcode
 
         output = BytesIO()
@@ -270,7 +270,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         replaced = []
         if role == "phone" and studio.phone_id() is not None:
             if studio.phone_id() != client_id:
-                await socket.close(code=4409, reason="已有手机连接，请在电脑端断开后重新扫码。")
+                await socket.close(code=4409, reason="A phone is already paired. Disconnect it and scan again.")
                 return
             for previous, (previous_role, _, _) in list(studio.peers.items()):
                 if previous_role == "phone":
@@ -315,7 +315,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         studio.require(request, "controller")
         body = await request.json()
         if body.get("status") not in {"starting", "connected", "error", "manual", "stopped"}:
-            raise HTTPException(422, "通道状态无效。")
+            raise HTTPException(422, "Invalid tunnel status.")
         if body.get("public_url"):
             try:
                 managed_url = public_origin(body["public_url"])
@@ -338,10 +338,10 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             for socket in old_phones:
                 studio.peers.pop(socket, None)
             studio.identify_mode()
-            studio.notice = "已断开手机，请扫描新二维码。"
+            studio.notice = "Phone disconnected. Scan the new QR code."
         for socket in old_phones:
             try:
-                await asyncio.wait_for(socket.close(code=4401, reason="请重新扫码配对。"), timeout=2)
+                await asyncio.wait_for(socket.close(code=4401, reason="Scan again to pair."), timeout=2)
             except (RuntimeError, OSError, WebSocketDisconnect, asyncio.TimeoutError):
                 pass
         await studio.publish()
@@ -362,12 +362,12 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             if person_id:
                 person = next((p for p in studio.verifier.people() if p["id"] == person_id), None)
                 if person is None:
-                    raise HTTPException(404, "人物档案已删除，请刷新列表。")
+                    raise HTTPException(404, "Profile deleted. Refresh the list.")
                 name = person["name"]
                 if studio.verifier.store.get(person_id, side, studio.verifier.version) is not None and not replace:
-                    raise HTTPException(409, "这只手已有模板，请选择重录或另一只手。")
+                    raise HTTPException(409, "This hand is enrolled. Replace it or select the other hand.")
             elif not name:
-                raise HTTPException(422, "请填写人物姓名。")
+                raise HTTPException(422, "Enter a name.")
             try:
                 studio.avatar = read_avatar(avatar) if avatar is not None and not person_id else None
             except CaptureError as exc:
@@ -377,7 +377,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             studio.reset_samples()
             studio.latest = None
             studio.projected_capture = None
-            studio.notice = "采集任务已下发，请对准掌心，在手机上点快门拍摄三张。"
+            studio.notice = "Take three photos of the same palm on your phone."
             await studio.publish()
         return studio.state(controller=role == "controller")
 
@@ -386,7 +386,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         async with studio.lock:
             role = studio.require_manager(request, change=True)
             studio.identify_mode()
-            studio.notice = "已切换到刷掌识别。"
+            studio.notice = "Ready to identify."
             await studio.publish()
         return studio.state(controller=role == "controller")
 
@@ -395,14 +395,14 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         async with studio.lock:
             role = studio.require(request)
             if role == "phone" and studio.phone_id() != client_id:
-                raise HTTPException(409, "手机连接已变化，请重新连接后重拍。")
+                raise HTTPException(409, "Connection changed. Reconnect and retake.")
             if studio.task["mode"] != "enroll" or studio.busy:
-                raise HTTPException(409, "请在采集任务空闲时重拍照片。")
+                raise HTTPException(409, "Wait until processing finishes to retake.")
             if not any(s["id"] == sample_id for s in studio.samples):
-                raise HTTPException(409, "样本已更新，请查看当前采集进度。")
+                raise HTTPException(409, "Samples changed. Check progress.")
             studio.samples = [sample for sample in studio.samples if sample["id"] != sample_id]
             studio.latest = None
-            studio.notice = f"已保留 {len(studio.samples)} / 3 张，请补拍。"
+            studio.notice = f"Kept {len(studio.samples)} / 3 photos. Retake the rest."
             await studio.publish()
         studio.require(request)
         return {"ok": True, "state": studio.state(controller=role == "controller")}
@@ -419,25 +419,25 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         async with studio.lock:
             studio.require(request, "phone")
             if studio.phone_id() != client_id:
-                raise HTTPException(409, "手机连接已变化，请重新连接后拍摄。")
+                raise HTTPException(409, "Connection changed. Reconnect before capturing.")
             if task_id != studio.task["id"]:
-                raise HTTPException(409, "采集任务已更新，请按手机上的新提示拍摄。")
+                raise HTTPException(409, "Task updated. Follow the new instructions.")
             if studio.busy:
-                raise HTTPException(409, "正在处理上一张照片，请稍候。")
+                raise HTTPException(409, "Processing the last photo. Please wait.")
             task = studio.task.copy()
             if task["mode"] == "enroll":
                 taken = set(studio.processing) | {s["slot"] for s in studio.samples}
                 if slot is None:  # Older clients submit one photo at a time.
                     slot = next((i for i in range(3) if i not in taken), None)
                 if slot is None or slot in taken:
-                    raise HTTPException(409, "这张照片已提交，请查看当前采集进度。")
+                    raise HTTPException(409, "Already submitted. Check progress.")
                 studio.processing[slot] = capture_id
                 studio.retakes.pop(slot, None)
             else:
                 if slot is not None:
-                    raise HTTPException(409, "录入已结束。")
+                    raise HTTPException(409, "Enrollment ended.")
                 studio.busy = capture_id
-            studio.notice = "正在处理手机拍摄的照片…"
+            studio.notice = "Processing photo…"
         failure = None
         try:
             await studio.publish()
@@ -445,7 +445,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
             feature, debug = await run_in_threadpool(studio.verifier.inspect, image)
             async with studio.lock:
                 if task_id != studio.task["id"]:
-                    raise HTTPException(409, "任务已切换，这张照片已结束处理，请重新拍摄。")
+                    raise HTTPException(409, "Task changed. Take a new photo.")
                 if task["mode"] == "enroll":
                     studio.processing.pop(slot)
                     sample = {"id": capture_id, "slot": slot, "feature": feature, "debug": debug}
@@ -473,15 +473,15 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
                                       has_avatar=studio.verifier.store.avatar(person_id) is not None)
                         studio.people_revision += 1
                         studio.identify_mode()
-                        studio.notice = f"{task['name']}录入完成，已回到刷掌识别。"
+                        studio.notice = f"{task['name']} enrolled. Ready to scan."
                     else:
-                        studio.notice = f"已提取 {len(studio.samples)} / 3 张掌纹特征。"
+                        studio.notice = f"Extracted {len(studio.samples)} / 3 samples."
                 else:
                     result = await run_in_threadpool(studio.verifier.identify_feature, feature)
                     if studio.projection is not None:
                         point = studio.projection.project(feature)
                         studio.projected_capture = (capture_id, point) if point is not None else None
-                    studio.notice = "识别完成，移开手掌后可再次自动识别。"
+                    studio.notice = "Done. Move your hand away to scan again."
                 result.update(
                     capture_id=capture_id, debug=debug,
                     server_ms=round((perf_counter() - start) * 1000, 1),
@@ -522,7 +522,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         async with studio.lock:
             studio.require_manager(request, change=True)
             if not studio.verifier.store.delete_person(person_id):
-                raise HTTPException(404, "人物档案已删除。")
+                raise HTTPException(404, "Profile deleted.")
             studio.people_revision += 1
             if studio.task.get("person_id") == person_id:
                 studio.identify_mode()
@@ -537,7 +537,7 @@ def install_studio(app: FastAPI, public_url: str | None, read_photo, read_avatar
         async with studio.lock:
             studio.require_manager(request, change=True)
             if not studio.verifier.store.delete_hand(person_id, side):
-                raise HTTPException(404, "该手的模板已删除。")
+                raise HTTPException(404, "Template deleted.")
             studio.people_revision += 1
             if studio.task.get("person_id") == person_id and studio.task.get("side") == side:
                 studio.identify_mode()

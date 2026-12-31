@@ -1,6 +1,6 @@
 {
   "id": "/scan",
-  "name": "PalmVerify 掌纹识别",
+  "name": "PalmVerify Palm recognition",
   "short_name": "PalmVerify",
   "start_url": "/scan",
   "scope": "/scan",
