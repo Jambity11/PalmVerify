@@ -12,5 +12,5 @@
     <Button android:id="@+id/close_scanner"
         android:layout_width="wrap_content" android:layout_height="48dp"
         android:layout_gravity="top|start" android:layout_marginStart="16dp"
-        android:backgroundTint="@color/frame" android:text="返回" android:textColor="#FFFFFF" />
+        android:backgroundTint="@color/frame" android:text="Back" android:textColor="#FFFFFF" />
 </FrameLayout>

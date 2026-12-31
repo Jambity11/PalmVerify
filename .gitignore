@@ -44,9 +44,8 @@ Thumbs.db
 /docs/*.pptx
 /docs/*.mp4
 /docs/PalmVerify-English.pdf
-/docs/讲稿.md
-/docs/讲稿.pdf
-/docs/PalmVerify-中文汇报逐页文案.md
+/docs/*[! -~]*.md
+/docs/*[! -~]*.pdf
 /docs/assets/palmverify-architecture-v3-prompt.txt
 /docs/assets/palmverify-architecture-v3.png
 /docs/assets/palmverify-figures/

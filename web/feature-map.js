@@ -72,7 +72,7 @@ function resetView() {
 function updateControls() {
   $("pca-zoom-out").disabled = view.zoom <= 1;
   $("pca-zoom-in").disabled = view.zoom >= 8;
-  $("pca-reset").title = "当前缩放 " + Math.round(view.zoom * 100) + "%";
+  $("pca-reset").title = "Zoom " + Math.round(view.zoom * 100) + "%";
 }
 
 function updateView() {
@@ -211,14 +211,14 @@ function drawGallery(groups) {
   const people = new Map();
   for (const group of groups) {
     const color = colors[group.color_index] || `hsl(${(group.color_index * 137.508) % 360} 65% 38%)`;
-    const title = group.name + "（" + handName(group.side) + "）";
+    const title = group.name + " (" + handName(group.side) + ")";
     for (const [index, photo] of group.photos.entries()) {
-      const dot = marker("photo", photo.xy, title + " 第 " + (index + 1) + " 张", color, group.person_id);
+      const dot = marker("photo", photo.xy, title + " · Shot " + (index + 1), color, group.person_id);
       dot.dataset.side = group.side;
       dot.dataset.sample = String(index + 1);
       points.append(dot);
     }
-    const star = marker("template", group.template, title + "平均中心", color, group.person_id);
+    const star = marker("template", group.template, title + " · Mean", color, group.person_id);
     star.dataset.side = group.side;
     star.dataset.hand = handName(group.side);
     templates.push(star);
@@ -232,7 +232,7 @@ function drawGallery(groups) {
     const button = document.createElement("button");
     button.type = "button"; button.dataset.person = personId;
     button.style.setProperty("--point-color", person.color);
-    button.textContent = person.name; button.title = person.name + "（" + person.sides.join("、") + "）";
+    button.textContent = person.name; button.title = person.name + " (" + person.sides.join(", ") + ")";
     button.addEventListener("click", () => choosePerson(selectedPerson === personId ? null : personId, true));
     legend.append(button);
   }
@@ -247,12 +247,12 @@ function drawQuery(query) {
   queryKey = query?.capture_id;
   if (queryMark) { markerPositions.delete(queryMark); queryMark.remove(); queryMark = undefined; }
   points.querySelector(".pca-match-reference")?.classList.remove("pca-match-reference");
-  if (!query) { $("pca-query").textContent = "等待识别照片"; return; }
+  if (!query) { $("pca-query").textContent = "Waiting for scan"; return; }
   const matched = query.status === "matched";
-  const sample = query.best_sample ? "第 " + query.best_sample + " 张得分最高" : "";
-  const status = matched ? "匹配到 " + query.name + "（" + handName(query.side) + "）" + sample :
-    query.status === "unknown" ? "未匹配" : "暂无可匹配模板";
-  queryMark = marker("query-mark", query.xy, "本次查询，" + status, undefined, matched ? query.id : null);
+  const sample = query.best_sample ? ". Shot " + query.best_sample + " scored highest" : "";
+  const status = matched ? "Matched " + query.name + " (" + handName(query.side) + ")" + sample :
+    query.status === "unknown" ? "No match" : "No templates";
+  queryMark = marker("query-mark", query.xy, "Probe, " + status, undefined, matched ? query.id : null);
   points.append(queryMark);
   if (matched) {
     const reference = [...points.querySelectorAll(query.best_sample ? ".pca-photo" : ".pca-template")].find(element =>
@@ -266,8 +266,8 @@ function drawQuery(query) {
     Math.abs((y - view.y) * sy) > plot.clientHeight / 2 - 16)) {
     Object.assign(view, {x: -x, y});
   }
-  $("pca-query").textContent = "本次查询，" + status + (Number.isFinite(query.score) ?
-    "　" + (matched ? "相似度 " : "最高分 ") + scoreText(query.score) + " / 阈值 " + scoreText(query.threshold) : "");
+  $("pca-query").textContent = "Probe, " + status + (Number.isFinite(query.score) ?
+    " " + (matched ? "Similarity " : "Top score ") + scoreText(query.score) + " / Threshold " + scoreText(query.threshold) : "");
 }
 
 function displayAvailability(message) {
@@ -284,7 +284,7 @@ export async function refreshFeatureMap(token) {
     const data = await api("/api/studio/feature-map", token);
     if (request !== requestNumber) return;
     if (!data.available || (!data.groups.length && !data.query)) {
-      displayAvailability(data.available ? "当前模型下还没有可绘制的掌纹模板。" : "当前人员库尚未准备 PCA 图。");
+      displayAvailability(data.available ? "No samples for this model." : "No PCA plot available.");
       return;
     }
     radius = data.radius;
@@ -301,14 +301,15 @@ export async function refreshFeatureMap(token) {
     }
     drawQuery(data.query);
     const [pc1, pc2] = data.variance.map(part => (part * 100).toFixed(1) + "%");
-    for (const [id, axis, value] of [["pca-pc1", "横轴 PC1", pc1], ["pca-pc2", "纵轴 PC2", pc2]]) {
+    for (const [id, axis, value] of [["pca-pc1", "X PC1", pc1], ["pca-pc2", "Y PC2", pc2]]) {
       const number = document.createElement("strong");
       number.textContent = value;
       $(id).replaceChildren(axis + " ", number);
     }
     const count = data.groups.reduce((sum, group) => sum + group.photos.length, 0);
     const peopleCount = new Set(data.groups.map(group => group.person_id)).size;
-    const totals = [[peopleCount, "人"], [data.groups.length, "只手"], [count, "个样本"]];
+    const totals = [[peopleCount, peopleCount === 1 ? "person" : "people"],
+      [data.groups.length, data.groups.length === 1 ? "hand" : "hands"], [count, "samples"]];
     $("pca-count").replaceChildren(...totals.map(([value, unit]) => {
       const group = document.createElement("span"), number = document.createElement("strong");
       number.textContent = value;
@@ -318,6 +319,6 @@ export async function refreshFeatureMap(token) {
     selectFeaturePerson(selectedPerson);
     displayAvailability(""); updateView();
   } catch {
-    if (request === requestNumber) displayAvailability("暂时无法读取 PCA 图，请刷新工作台。");
+    if (request === requestNumber) displayAvailability("Unable to load PCA plot. Refresh the console.");
   }
 }

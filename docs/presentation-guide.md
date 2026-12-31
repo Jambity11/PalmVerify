@@ -1,98 +1,32 @@
-# PalmVerify 课程汇报提纲
+# Presentation guide
 
-## 十页展示顺序
+## Ten-slide outline
 
-| 页码 | 主题 | 讲述重点 |
+| Slide | Focus | Point to explain |
 | ---: | --- | --- |
-| 1 | 手机非接触式掌纹识别 | 从手机拍下的一张手掌照片，判断来访者是否登记过、对应哪位用户。 |
-| 2 | 背景介绍 | 拍摄距离、角度和光照都会改变掌纹的外观。系统还要能拒绝未登记人员。 |
-| 3 | 系统总体架构 | 训练阶段得到定位模型和特征模型。录入和识别共用这两个模型，区别在于保存模板还是查询模板。 |
-| 4 | 定位与特征提取 | DFG 预测三个参照点，按几何规则裁出掌心。MobileNetV2-GDC 把掌心图转成 512 维向量。 |
-| 5 | 数据与划分 | MPD 2.0 的 `original palms/` 提供原图和标注，`generations/` 中的官方 ROI 用于特征训练。按人划分，120 人训练、40 人验证、40 人测试。 |
-| 6 | 三种训练方案 | 比较随机初始化、ImageNet 预训练后训练、再用固定 DFG 裁剪图微调。同一官方 ROI 验证协议下，误认目标为 2% 时本人通过率依次为 87.50%、93.00%、90.00%。 |
-| 7 | 身份匹配与拒识 | 有了特征向量，怎样决定是否放行？依次说明三张模板、余弦相似度、最高分和验证集标定的阈值。 |
-| 8 | 实验结果 | 分开讲特征模型的官方 ROI 验证结果和匹配算法的原图回放。同步报告本人通过、已登记错认和未登记误认。 |
-| 9 | 双端演示 | 扫码、建档、手动拍三张、等待入库，再展示本人匹配和陌生人拒识。 |
-| 10 | 总结与参考文献 | 回顾从离线评估到实机使用的差异，以及为什么需要跨设备、新用户的独立验证。 |
+| 1 | Contactless palmprint recognition | Can a phone photo identify a person and hand, including when the person is absent from the gallery? |
+| 2 | Background | Palm lines and texture carry identity information. Pose, lighting and distance change their appearance. |
+| 3 | System architecture | Train the detector and encoder offline. Enrollment stores vectors and identification searches them. |
+| 4 | Key algorithms | Three predicted reference points align the palm. MobileNetV2-GDC maps the crop to 512 features. |
+| 5 | Dataset | MPD 2.0 provides full images with annotations and aligned ROIs. Split by participant, keeping both hands together. |
+| 6 | Training strategies | Compare random initialization, ImageNet initialization and further training on fixed-detector crops. |
+| 7 | Matching | Explain three stored features, cosine similarity, the best score and a calibrated rejection threshold. |
+| 8 | Results | Report encoder validation separately from full-photo matching tests. Distinguish correct identifications, wrong hands and unknown accepts. |
+| 9 | Demonstration | Pair a phone, add a profile, take three photos, wait for confirmation and try both an enrolled and an unknown hand. |
+| 10 | Conclusions and references | Discuss the difference between offline pair scores and live identification, and the need to test additional devices and participants. |
 
-## 答辩备查
+## Questions to prepare for
 
-以下材料供追问时查阅。训练对照、开集识别和早期演示分别采用不同的评测设置，引用时请说明输入、图库规模和阈值选择依据。
+**Why three landmarks?** Two finger-gap centers determine alignment and scale. The palm reference resolves the direction of the crop. See the [visual pipeline](architecture.md#visual-pipeline).
 
-### 从一张照片到一个名字
+**Why pretraining?** With strong augmentation held fixed, official ROI validation DIR at the 2% false accept target rose from 87.50% to 93.00%. Further training on DFG crops yielded 90.00%. The [encoder study](experiment-report.md#encoder-training) also reports pairwise results.
 
-手机采集照片。电脑收到照片后，DFG 找到两组双指缝的中心和一个掌心参照点，按几何规则裁出方向统一的掌心区域（ROI）。MobileNetV2-GDC 把这张 224×224 的小图转换为 512 维特征。每只手录三次，检查一致性后分别保存三个特征。识别时按手取三次比对的最高分。
+**Can the right hand rank first and still be rejected?** Yes. At the 1% validation operating point the early MobileFaceNet model ranked 400/400 correctly on the official test ROIs but accepted only 314. Ranking picks a candidate. The threshold determines whether to accept it.
 
-屏幕上放一张原图、一张带定位点的照片、一张裁剪图和最终结果。讲清两种任务。
+**Why three thresholds?** One verifies a pair, one checks whether the three enrollment photos agree, and one rejects unknown queries against the whole gallery. Each operates on a different score distribution.
 
-- **一对一验证**比较两张照片，判断是否来自同一只手。
-- **一对多识别**将一张照片与库里的所有模板比较。系统还要处理未登记者，这叫开集识别。即使有人排第一，分数过低也应返回未匹配。
+**How did we choose M1?** M8 won on validation, but produced 39 unknown accepts on test. M1 produced 12 with the same number of correct accepts. The team considered test outcomes when choosing which method to deploy. Explain why that calls for independent validation. See the [full results](matching-study.md#complete-results).
 
-### 先把掌心裁准
+## Demonstration checklist
 
-使用[裁剪对照图](assets/dfg_vs_official_comparison.jpg)。定位网络用 2,234 张训练原图和配套 MAT 标注学习三个点。旋转、平移、缩放和镜像用于模拟姿态变化，光照扰动和模糊用于模拟拍摄条件，还加入合成背景练习拒绝无手画面。
-
-| 同一组 440 张华为测试原图 | 初版 MediaPipe | 改进几何规则 | 自训 DFG |
-| --- | ---: | ---: | ---: |
-| 裁剪失败张数 | 78 | 49 | 0 |
-| 预测框与标注框的平均重叠度 | 0.7042 | 0.8421 | 0.8657 |
-
-扩大到全部 1,600 张华为测试原图后，DFG 有 30 张裁剪失败。成功裁剪的照片组成 7,723 对同手和等量不同手样本。相同照片对上，Exp 2 用官方 ROI 的配对准确率为 99.30%，用自动裁剪图为 97.58%。这 1.72 个百分点是后续改进定位和裁剪的依据。
-
-### 四次训练实验怎么选
-
-200 人按人划分，120 人训练、40 人验证、40 人测试。特征模型使用 9,600 张训练集官方 ROI，左右手分开，加入镜像身份后共 480 类。训练时用 ArcFace 鼓励同一只手的特征靠近、不同手的特征分开。实际录入新人时只需新增模板。
-
-图中的误认率指未登记查询被错误接纳的比例。本人通过率要求同时认对身份、手别且分数过线。各方案在验证集按同一误认目标选取自己的阈值。
-
-![五种训练方案在验证集的本人通过率](assets/training-comparison.svg)
-
-- **预训练带来了什么？** Exp 1 和 Exp 2 都采用 MobileNetV2-GDC 和强增强。引入 ImageNet 预训练后从 82.75% 提高到 92.00%，提升 9.25 个百分点。相比一代，网络结构和增强同时变化，单看两者的差值难以拆分各项贡献。
-- **为什么试光照归一化？** 手机曝光和侧光会变。强增强已经模拟了阴影、色温、曝光和反光。Exp 3 额外做局部亮度归一化，结果降到 85.75%。在这套配置下继续增加预处理收益有限。
-- **为什么放弃微调版？** Exp 4 使用 9,446 张训练集 DFG 裁剪图微调。它在自动裁剪验证集上的配对等错误率从 2.49% 降到 2.32%。等错误率指误接和误拒接近时的错误水平，越低越好。但同一自动裁剪评估中，在陌生人误认率 2% 档，一对多本人通过率从 90.00% 降至 85.75%。应用优先选择一对多表现更好的 Exp 2。
-
-讲模型结构时，Exp 2 保留 14×14 的空间特征图，GDC 让每个通道学习掌心不同位置的权重。模型约 313 万参数。40 轮训练中，第 38 轮验证成绩最佳。报告中的 CPU 32.37 毫秒只计特征提取，现场还要加上传输、裁剪和结果同步时间。
-
-### 排名第一为什么还会拒识
-
-华为官方 ROI 留出测试中，20 人的左右手共 40 个模板，每只手用第一批前三张照片登记。第二批有 400 次已登记查询，另 20 位未登记者也有 400 次查询。先在验证集确定阈值，再原样用于测试集。
-
-| 测试结果 | 一代严格档 | Exp 2 严格档 | Exp 2 官方 ROI 2% 档 |
-| --- | ---: | ---: | ---: |
-| 验证集陌生人误认目标 | 1% | 1% | 2% |
-| 相似度阈值，约 | 0.591 | 0.447 | 0.431 |
-| 本人的手排第一 | 400/400 | 398/400 | 398/400 |
-| 本人认对且通过 | 314/400 | 389/400 | 392/400 |
-| 未登记者被误认 | 0/400 | 0/400 | 0/400 |
-
-一代模型有 86 次排对了却没过线。如果只测已登记人员的排名，就看不到这个问题。在相同的 1% 误认目标下，Exp 2 多通过了 75 次，提升 18.75 个百分点。2% 档多通过 3 次。两档在这批测试中均未观察到陌生人误认，实际误认风险仍需更多独立受试者验证。
-
-### 从平均模板到三模板检索
-
-展示[最高分分布](assets/matching/distribution.svg)和[匹配方法对比图](assets/matching/matchers.svg)。使用相同 40 手图库，华为原图登记，双机型查询，DFG 裁剪。旧方法认对且放行 753/800 次。逐张取最高分的 M1 通过 763/800 次，未登记误认从 17/800 降到 12/800。
-
-首轮按验证集选出的 M8 在测试集误认 39/800 次。看到这一结果后，应用选择 M1，使用验证集预先标定的识别阈值。答辩注明部署选择参考了测试结果，独立验收还需新人员。详情见[匹配与拒识实验](matching-study.md)。
-
-### 备用案例　早期平均模板回放
-
-用相同 10 位验证集受试者的 30 张照片建库，回放另外 200 张华为和小米原图，包含缩放、JPEG 压缩和 DFG 裁剪。各版本采用各自的演示阈值。查询均来自已登记者。
-
-| 认对且通过 | 一代 | Exp 2 |
-| --- | ---: | ---: |
-| 华为 / 小米 | 80/100、80/100 | 89/100、87/100 |
-| 受试者 026 | 0/20 | 14/20 |
-| 受试者 054 | 0/20 | 2/20 |
-| 合计 | 160/200 | 176/200 |
-
-两次回放均无错认。Exp 2 的 24 次拒识中有 18 次来自 054。下一步固定同一组照片，分别换成官方裁剪和自动裁剪，再按批次及机型比较分数，定位问题。现场可强调 **98% 来自官方 ROI 的留出测试，88% 来自十人原图回放**。两者的人群、图库和输入都不同。
-
-## 现场演示
-
-1. 运行 `uv run palmverify`，打开诊断面板，确认模型为 MobileNetV2-GDC。用手机扫码连接，准备一位同意演示的录入者和一位未登记者。
-2. 新建临时档案，为同一只手拍三张照片。每拍完一张返回清单，后台处理期间可以继续拍下一张。指出定位点、实际裁剪范围和模板位置。
-3. 确认模板保存成功，回到手机首页点「开始识别」。让录入者举起同一只手，观察候选排名和阈值，再请未登记者试一次。记录实际结果。二维分布图用于观察，系统使用 512 维特征计算相似度。
-4. 若出现拒识，先看裁剪是否偏移，再看本人是否排第一、分数距阈值多远。保留本次结果和阈值，重拍一次对照。演示后清理临时档案。
-
-**答辩备查**　三个阈值分别服务于原图配对、三张录入检查、逐张取最高分的一对多识别。本机测试子集中，采用独立录入阈值后，混手组合误收从 1.17% 降至 0.31%，同手组合误拒从 1.55% 升至 2.23%。这些数字统计照片组合，现场重拍率另行记录。
-
-资料见[训练实验与定位对照](experiment-report.md)、[数据划分和回放方法](data-and-evaluation.md)、[一代开集成绩](../artifacts/mobilefacenet/extended_benchmark.json)、[Exp 2 开集成绩](../artifacts/mobilenetv2_gdc/extended_benchmark.json)和[三张录入标定](../artifacts/mobilenetv2_gdc/capture_report.enrollment.json)。
+Use consenting participants and a temporary profile. Confirm the active model and connected scanner. Show the aligned crop and the winning sample in **Diagnostics**. If a query fails, check the crop, candidate order and score before retaking it. The optional plot shows a two-dimensional projection. Scoring uses the original features. Remove the demonstration profile when finished.

@@ -1,103 +1,93 @@
-# 掌纹检索与陌生人拒识实验
+# Identifying enrolled hands and rejecting unknown hands
 
-## 结论与应用选择
+The application keeps three 512-dimensional samples per hand. **M1, best of three**, takes the highest cosine similarity for each hand and compares the winning score with its calibrated threshold. All methods in this study use the same frozen DFG detector, MobileNetV2-GDC encoder and enrollment checks.
 
-最终应用采用 **M1，保留三张录入照各自的 512 维特征，用三次余弦相似度中的最高值打分**。识别阈值来自验证集标定。所有方案都用同一组 DFG 自动裁剪结果，两个视觉模型和三张录入检查保持原样。
-
-| 华为录入、华为和小米查询 | 旧版 T0 | 首轮入选 M8 | 部署 M1 |
+| Test outcome | Original mean template (T0) | Per-hand calibration (M8) | Best of three (M1) |
 | --- | ---: | ---: | ---: |
-| 验证集本人正确通过 | 694/800 | 716/800 | 695/800 |
-| 验证集已登记错认 | 1 | 6 | 0 |
-| 验证集未登记误认 | 16/800 | 15/800 | 15/800 |
-| 测试集本人正确通过 | 753/800 | 763/800 | 763/800 |
-| 测试集已登记错认 | 2 | 3 | 0 |
-| 测试集未登记误认 | 17/800 | 39/800 | 12/800 |
+| Correct hand accepted | 753/800 | 763/800 | 763/800 |
+| Wrong enrolled hand accepted | 2/800 | 3/800 | 0/800 |
+| Unknown hand accepted | 17/800 | 39/800 | 12/800 |
 
-**选择过程**　原先按验证集规则选出 M8，完整记录保存在[首轮冻结结果](assets/matching/selection.json)。查看测试表后发现它的未登记误认率升至 4.875%，超出预期。部署时改选 M1。它在这批测试中与 M8 通过次数相同，误认少 27 次，也能在只有一个模板的图库中工作。M1 的阈值在查看测试结果前已经固定，最终部署方案的选择参考了测试表现，所以下面的数字是这批数据上的比较结果。独立估计最终方案的泛化表现需要另采新人员，建议在真人验收前冻结代码和阈值。
+**Selection history.** M8 won the initial validation ranking. Its unknown accepts rose from 15 on validation to 39 on test. After inspecting those results we chose M1 with its original validation threshold. Test outcomes therefore influenced the deployment choice. A fresh group of participants is needed to estimate performance independently.
 
-**具体变化**　相对 T0，M1 恢复了 10 次拒识和 2 次错认，同时新增 2 次拒识。未登记者中减少 6 次误认，新增 1 次。验证集 15 次误认中 11 次集中在同一位未登记者，测试集 12 次来自 5 人。照片重复来自相同受试者，汇报时同时给出人数和次数。
+## Experimental design
 
-**裁剪与分母**　两组各 800 次已登记查询都成功裁剪。验证集 21 次、测试集 60 次未登记查询裁剪失败，应用提示重拍。按所有未登记尝试统计，M1 测试误认率为 12/800（1.50%）。只统计成功裁剪的未登记查询则为 12/740（1.62%）。这组实验的华为和小米原图涉及手机压缩模拟，和[官方 ROI 实验](experiment-report.md)分别列示。
+- **Input.** Resize full photographs to a maximum long side of 1,280 pixels, re-encode at JPEG quality 91, then run DFG and the epoch 38 encoder. Each method reuses the same cached features. The experiment excludes live preview, network latency and camera exposure changes.
+- **Classifier training.** The first 28 training participants by ID supplied 14 enrolled and 14 unknown participants. The first three second-session photos per hand and device produced 336 queries. The binary target was whether the top candidate was the correct hand. These people contributed to embedding training, which may make classifier training results optimistic.
+- **Validation and test.** Each partition has 40 distinct people. Enroll both hands of the first 20 people by ID. Reserve the other 20 as unknown. Use the first three consistent Huawei photos from session 1, filling failed slots in order. If the sequence runs out, restart one position later. For example, participant 023's right hand used photos 2–4. Query with ten photos per hand per device from session 2.
+- **Ranking.** On validation, require at most 2% unknown accepts, then maximize correct accepts. Break ties by fewer wrong hands, fewer unknown accepts and finally table order. Freeze each operating point before test replay.
+- **Denominators.** Each split has 800 enrolled and 800 unknown attempts. All enrolled probes cropped successfully. Unknown crop failures numbered 21 on validation and 60 on test. Live capture requests a retake in this case. M1 accepted 12/800 unknown attempts (1.50%), or 12/740 successful unknown crops (1.62%).
 
-**应用核对**　将 40 只手的同批模板写入临时 SQLite，逐一回放全部 1,540 次成功裁剪的测试查询。实际服务匹配函数的首名、分数与判定均与离线结果一致。CPU 上读取模板并计算分数的中位耗时为 1.72 毫秒，95% 查询在 2.62 毫秒内完成。计时范围仅覆盖特征生成后的检索步骤，见[核对记录](assets/matching/app-parity.json)。
+## Threshold methods
 
-## 实验设计
+All T methods use a normalized mean of the three enrollment features. T0 keeps the official ROI threshold. T1 calibrates on the highest scores for unknown validation probes, placing the cutoff between neighboring scores and rejecting ties at the boundary. T2 minimizes balanced error and T3 maximizes accuracy. The two objectives coincide here because the query groups have equal size.
 
-训练好的 DFG 和 MobileNetV2-GDC 第 38 轮权重保持固定。每张原图先按演示照片路径缩放至最长边 1280 像素、JPEG 质量 91，再定位和裁剪。手机取景引导、传输和实时曝光的影响留给真机验收。特征只提取一次，所有方法复用相同照片和向量。
+T4 clusters validation top scores into two groups with one-dimensional K-means and takes the midpoint of the centers. T5 uses the crossing of two weighted Gaussian densities between their means. T6 applies Otsu's method with 256 bins. T4–T6 fit scores without identity labels. T7 brings the unknown accept rate and the enrolled miss rate as close as possible.
 
-- **轻量分类器训练**使用已有训练划分中按编号排在前面的 28 人。其中 14 人左右手入库，14 人作未登记者。第二批两机型每手各取前三张，共 336 次查询。分类标签为首名是否命中正确的手。训练人员也参与过特征学习，分类器可能高估训练表现。
-- **选型**使用全部 40 名验证人员。按编号排序，前 20 人的左右手登记，后 20 人模拟未登记者。每手依次取第一批华为照片，使用应用的三张同手检查，裁剪失败或一致性未通过时从同批次顺序补采。10 张仍未凑齐时，去掉起始帧，从下一张重开。测试集 023 右手的第 1 张与后续样本差异较大，按此规则最终使用第 2、3、4 张。第二批华为和小米各取每手 10 张，共 800 次已登记和 800 次未登记查询。
-- **测试**使用其余 40 人，相同协议。先冻结验证集选择，再固定参数输出测试表。原项目曾报告过这批人的其他实验成绩，本轮复用既有留出划分。另做 10 手和 20 手的图库规模对照，各取前 5 人或 10 人的双手，沿用 40 手档阈值及同一组未登记查询。
-- **首轮决策规则**以验证集两机型合计未登记误认率至多 2% 为条件，选择已登记者认对且通过次数最多的方案。同分优先已登记者错认更少、未登记者误认更少、表中排在前面的方案。正确要求人和手别都匹配。裁剪失败单列，并计入总查询分母。测试集成绩不参与排名。
+![Score distribution for enrolled and unknown hands](assets/matching/distribution.svg)
 
-这里的未登记误认率按每次查询统计，分母是未登记查询次数。本人通过率要求首名正确且达到阈值，分母是已登记查询次数。错认统计已登记者被判为其他人或另一只手且通过的次数。多张照片可能来自同一只手。
+[Threshold trade-off](assets/matching/tradeoff.svg) · [Eight threshold rules](assets/matching/thresholds.svg)
 
-## 方法说明
+## Matching methods
 
-**T 组**全都采用三张特征平均再归一化的模板。T0 直接使用旧的官方 ROI 阈值。T1 根据 DFG 验证集中未登记者的最高分确定 2% 档，相邻分数间取中点，边界同分时整组拒绝。T2 最小化两类错误率的平均值。T3 最大化整体正确率。T4 是一维双类 K-Means 中心的中点。T5 取两成分高斯混合模型加权概率密度在两均值之间的交点。T6 是在余弦分数区间用 256 个箱计算的 Otsu 分界。T7 让本人未正确通过率与未登记误认率尽量接近。T4 至 T6 拟合时只使用验证查询最高分，未使用身份标签。两类查询各占一半，因此 T2 与 T3 的目标一致。
+Each M method uses the T1 calibration rule on its own scores. The feature space has 512 dimensions. Raw score scales differ across methods.
 
-**M 组**逐项使用 T1 的误认率规则重新标定。M0 与 T1 相同。M1 到 M2 取三张样本相似度中的最高分或最高两分均值。M3 使用首名分数加上首名与次名分差的一半。M4 用其余手模板的分数均值和标准差标准化首名分数。M6 取三次相似度均值。M7 按两方向二阶灰度差分方差之和的对数权重融合。M8 逐模板扣除其与其他模板的平均相似度及两倍标准差，给容易与别人相似的模板更严格的条件。
+- M0 repeats T1. M1 keeps the highest of three scores, M2 averages the top two, M6 averages all three and M7 weights enrollment features by image sharpness.
+- M3 adds half the gap between the best and second scores to the winning score. M4 standardizes the winner against the other candidates. M8 subtracts each hand's average similarity to other hands and twice its standard deviation, penalizing templates that resemble many other hands.
+- M5, M9 and M10 train logistic regression, a support vector machine and a random forest to accept or reject the mean-template winner. Inputs include the best two scores, their gap, background statistics, enrollment consistency, query sharpness and the three sample scores.
+- M11 uses three-neighbor voting with a highest-score tiebreak. M12 initializes K-means from enrolled templates and maps clusters to hands by one-to-one voting. M13 updates centers only for label-consistent DBSCAN clusters with cosine distance 0.5 and at least two points.
 
-M5、M9 和 M10 分别用逻辑回归、支持向量机和随机森林判定平均模板的首名能否接受。输入包括前两名分数、分差、背景分数均值和标准差、候选模板内部一致性、查询清晰度及候选三张样本各自的相似度。M11 为最近三张登记照投票，同票按最高相似度排序。M12 用已知模板初始化特征空间 K-Means，再按登记票数做一对一身份对应。M13 对登记特征做 DBSCAN（余弦距离 0.5，最少两个点），仅用标签一致的簇修正中心，其他手保留原中心。所有匹配都在原始 512 维空间进行。
+![Comparison of the fourteen matching methods](assets/matching/matchers.svg)
 
-## 全部对照结果
+## Complete results
 
-各项计数的分母均为 800。各方案的标定阈值见[完整结果 CSV](assets/matching/results.csv)。已登记错认包括认错人或认错手别。M3 至 M5 等方案使用各自的得分尺度，跨行对比应看通过与误认次数。
+Each count has a denominator of 800. **Correct** and **wrong** count accepted enrolled queries. **Unknown** counts accepted queries from unenrolled people. A wrong hand on the correct person counts as wrong.
 
-| 编号 | 方案 | 验证通过 | 验证错认 | 验证误认 | 测试通过 | 测试错认 | 测试误认 |
+| ID | Method | Val. correct | Val. wrong | Val. unknown | Test correct | Test wrong | Test unknown |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| T0 | 原阈值 | 694 | 1 | 16 | 753 | 2 | 17 |
-| T1 | 误认率标定 | 685 | 0 | 15 | 748 | 2 | 13 |
-| T2 | 最小平衡错误率 | 742 | 4 | 42 | 762 | 3 | 60 |
-| T3 | 最高总体准确率 | 742 | 4 | 42 | 762 | 3 | 60 |
-| T4 | K-Means | 653 | 0 | 3 | 734 | 2 | 6 |
-| T5 | 双高斯混合 | 693 | 1 | 16 | 753 | 2 | 16 |
+| T0 | Fixed threshold | 694 | 1 | 16 | 753 | 2 | 17 |
+| T1 | FAR calibration | 685 | 0 | 15 | 748 | 2 | 13 |
+| T2 | Minimum balanced error | 742 | 4 | 42 | 762 | 3 | 60 |
+| T3 | Maximum accuracy | 742 | 4 | 42 | 762 | 3 | 60 |
+| T4 | K-means on scores | 653 | 0 | 3 | 734 | 2 | 6 |
+| T5 | Gaussian mixture | 693 | 1 | 16 | 753 | 2 | 16 |
 | T6 | Otsu | 652 | 0 | 3 | 731 | 2 | 6 |
-| T7 | 误认和漏识最接近 | 748 | 4 | 52 | 765 | 3 | 72 |
-| M0 | 平均模板 | 685 | 0 | 15 | 748 | 2 | 13 |
-| M1 | 单张最高分 | 695 | 0 | 15 | 763 | 0 | 12 |
-| M2 | 前两张平均 | 680 | 0 | 15 | 755 | 0 | 12 |
-| M3 | 最高分与分差 | 708 | 0 | 15 | 760 | 3 | 31 |
-| M4 | 背景标准分 | 689 | 1 | 15 | 751 | 2 | 51 |
-| M5 | 逻辑回归 | 658 | 1 | 15 | 736 | 2 | 13 |
-| M6 | 三张分数平均 | 670 | 1 | 15 | 742 | 2 | 14 |
-| M7 | 清晰度加权 | 687 | 0 | 15 | 754 | 2 | 14 |
-| M8 | 个体分数修正 | 716 | 6 | 15 | 763 | 3 | 39 |
-| M9 | 支持向量机 | 572 | 0 | 15 | 621 | 3 | 42 |
-| M10 | 随机森林 | 605 | 0 | 9 | 688 | 0 | 7 |
-| M11 | 三近邻投票 | 704 | 0 | 15 | 755 | 0 | 34 |
-| M12 | 特征聚类中心 | 685 | 0 | 15 | 748 | 2 | 13 |
-| M13 | 密度聚类修正 | 685 | 0 | 15 | 748 | 2 | 13 |
+| T7 | Equalized errors | 748 | 4 | 52 | 765 | 3 | 72 |
+| M0 | Mean template | 685 | 0 | 15 | 748 | 2 | 13 |
+| M1 | Best of three | 695 | 0 | 15 | 763 | 0 | 12 |
+| M2 | Mean of top two | 680 | 0 | 15 | 755 | 0 | 12 |
+| M3 | Score and margin | 708 | 0 | 15 | 760 | 3 | 31 |
+| M4 | Background z-score | 689 | 1 | 15 | 751 | 2 | 51 |
+| M5 | Logistic regression | 658 | 1 | 15 | 736 | 2 | 13 |
+| M6 | Mean of scores | 670 | 1 | 15 | 742 | 2 | 14 |
+| M7 | Sharpness weights | 687 | 0 | 15 | 754 | 2 | 14 |
+| M8 | Per-hand calibration | 716 | 6 | 15 | 763 | 3 | 39 |
+| M9 | Support vector machine | 572 | 0 | 15 | 621 | 3 | 42 |
+| M10 | Random forest | 605 | 0 | 9 | 688 | 0 | 7 |
+| M11 | Three-neighbor vote | 704 | 0 | 15 | 755 | 0 | 34 |
+| M12 | K-means centers | 685 | 0 | 15 | 748 | 2 | 13 |
+| M13 | DBSCAN centers | 685 | 0 | 15 | 748 | 2 | 13 |
 
-K-Means 与 Otsu 的分界都在 0.468 附近，两者的测试未登记误认均降到 6 次，代价是本人通过次数减少。双高斯交点 0.431439 接近旧阈值。M12 和 M13 在这套三张登记样本上得到与 M0 相同的汇总成绩。轻量分类器只用了 28 人的训练子集，结论限于这次特征、数据量和拟合设置。
+## Gallery size and enrollment device
 
-![相似度分布及聚类边界](assets/matching/distribution.svg)
+All rows use the same M1 threshold. Changing gallery size also changes the enrolled queries. The Xiaomi comparison keeps the same query set and replaces only the enrollment photos.
 
-[阈值曲线图](assets/matching/tradeoff.svg) · [八种阈值对照图](assets/matching/thresholds.svg) · [十四种匹配对照图](assets/matching/matchers.svg)
-
-## 规模与设备复核
-
-| M1，沿用同一识别阈值 | 验证通过 | 验证未登记误认 | 测试通过 | 测试未登记误认 |
+| Gallery | Validation correct | Validation unknown | Test correct | Test unknown |
 | --- | ---: | ---: | ---: | ---: |
-| 10 手，华为录入 | 200/200 | 3/800 | 190/200 | 6/800 |
-| 20 手，华为录入 | 342/400 | 4/800 | 389/400 | 7/800 |
-| 40 手，华为录入 | 695/800 | 15/800 | 763/800 | 12/800 |
-| 40 手，小米录入 | 713/800 | 22/800 | 771/800 | 16/800 |
+| 10 hands, Huawei | 200/200 | 3/800 | 190/200 | 6/800 |
+| 20 hands, Huawei | 342/400 | 4/800 | 389/400 | 7/800 |
+| 40 hands, Huawei | 695/800 | 15/800 | 763/800 | 12/800 |
+| 40 hands, Xiaomi | 713/800 | 22/800 | 771/800 | 16/800 |
 
-图库扩充时，陌生人有更多机会碰到相似模板，表中的未登记误认也随之增加。已登记查询人群随图库规模变化。小米录入复核只替换第一批登记照，复用同一批查询人和第二批照片。验证集中有一手补拍到第 10 张。小米录入的验证误认率为 2.75%，超过 2% 目标，真机验收应覆盖不同设备。
+The Xiaomi validation FAR reached 2.75%, exceeding the 2% target. Test any deployment across the intended devices and gallery sizes.
 
-## 实际录入和升级
+## Deployment
 
-工作台显示“逐张取最高”时，每次新录入都在 SQLite 的同一行保存三份特征和归一化平均向量。平均向量用于 PCA 和旧版兼容。重录会原子替换这些向量，删除手掌时一起删除。同版本的老档案只保留了平均向量时，系统仍用当前阈值比对该向量，并在诊断面板提示重录。录入照片和查询照片不会随特征永久保存。
+The [matching report](../artifacts/mobilenetv2_gdc/capture_report.matching.json) binds the method to the visual models. The server saves three features and a normalized mean in one transaction. Historical templates with the same model version remain usable as single vectors. Re-enroll to enable sample-level scores. A manual `identify_threshold` or `--identify-threshold` override selects the mean-template path. Remove the override for M1.
 
-显式传入 `--identify-threshold` 或在 `demo.json` 指定 `identify_threshold` 会使用平均模板和指定阈值。各方法分数分布不同，复现逐张匹配请保留其配套标定文件并移除旧覆盖值。
+## Reproduction
 
-## 数据和复现
-
-- [主实验 CSV](assets/matching/results.csv)与[小米录入 CSV](assets/matching/xiaomi-results.csv)按图库规模、查询设备和方法分行。`device` 的 h、m、both 分别表示华为、小米、两者合计。`hits` 为正确通过，`wrong` 为已登记错认，`missed` 为其余未通过的已登记查询（含裁剪失败），`false_accepts` 为未登记误认，`dir`、`far` 分别对应本人正确通过率和未登记误认率。
-- [验证曲线](assets/matching/validation-curve.csv)和[测试曲线](assets/matching/test-curve.csv)用于平均模板阈值分析。每张照片的结果存放在本机运行目录的 `*-predictions.csv`。缓存特征、人员库、逐图记录均留在本机。
-- 在已安装应用依赖的 Python 环境中安装 `experiments/requirements-matching.txt`。使用完整原图目录，或先执行 `python -m experiments.matching_features --list-missing`，按输出清单向运行目录的 `raw/` 平铺解压需要的 JPG。小米复核另加 `--xiaomi-enrollment` 生成补充清单。新实验请给以下命令统一指定新的 `--run artifacts/runs/<实验名>`。
-- 第一条命令准备特征缓存。第二条命令只做验证选择并写入 `selection.json`。第三条命令重新核对验证选择，读取测试特征，按预先确定的各方法阈值生成全部成绩。参数 `--export-m1` 将 M1 的阈值、验证计数和模型指纹写到实验目录的 `capture_report.matching.json`。确认方案后将该文件与相同权重的原图报告一起部署。
+Install [matching dependencies](../experiments/requirements-matching.txt) in the active application environment. Use the original photo directory, or run `python -m experiments.matching_features --list-missing` and put the listed images directly under the run's `raw/` directory. Add `--xiaomi-enrollment` to get the supplementary list. Pass the same new `--run artifacts/runs/<name>` across commands to isolate a new experiment.
 
 ```powershell
 python -m experiments.matching_features
@@ -108,4 +98,8 @@ python -m experiments.evaluate_matching --include-test --xiaomi-enrollment
 python -m experiments.plot_matching
 ```
 
-绘图默认使用微软雅黑，可通过 `--font` 指定其他中文字体。
+The first pass prepares features. The next selects on validation and saves `selection.json`. The test pass checks this selection before replay and exports M1 metadata to the run directory. Review fingerprints before deploying the report. The plotter uses per-query validation predictions and accepts `--font`.
+
+[Huawei results](assets/matching/results.csv) · [Xiaomi results](assets/matching/xiaomi-results.csv) · [Validation curve](assets/matching/validation-curve.csv) · [Test curve](assets/matching/test-curve.csv) · [Selection](assets/matching/selection.json) · [Application parity](assets/matching/app-parity.json)
+
+In the tables, `h`, `m` and `both` refer to Huawei, Xiaomi and the combined probe set. `hits`, `wrong`, `missed` and `false_accepts` count correct accepts, wrong enrolled accepts, remaining enrolled attempts including crop failures, and accepted unknown probes. Feature caches, per-photo predictions and personal databases stay local.

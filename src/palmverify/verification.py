@@ -118,7 +118,7 @@ class PalmVerifier:
         with self.encoder_lock:
             feature = self.encoder.embed(self.encoder.from_image(roi).unsqueeze(0))[0]
             if not np.isfinite(feature).all() or np.linalg.norm(feature) < 1e-8:
-                raise CaptureError("掌纹特征无效，请重新拍摄。")
+                raise CaptureError("Invalid palm features. Try again.")
             embedded = perf_counter()
         preview = original.copy()
         preview.thumbnail((768, 768), Image.Resampling.BILINEAR)
@@ -143,7 +143,7 @@ class PalmVerifier:
 
     def check_sample(self, feature: np.ndarray, previous: list[np.ndarray]) -> None:
         if any(float(cosine_similarity(sample, feature)) < self.enrollment_threshold for sample in previous):
-            raise SampleRejected(len(previous), "这张与前面的掌纹差异较大，请用同一只手重拍。")
+            raise SampleRejected(len(previous), "Samples differ. Use the same hand and retake.")
 
     def save_person_features(
         self, person_id: str | None, name: str, avatar: bytes | None,
@@ -161,7 +161,7 @@ class PalmVerifier:
             account, None if person_id else name, avatar, side, self.version, template, replace,
             projection=projection, samples=np.stack(features) if self.matching == "max_sample_v1" else None,
         ):
-            raise TemplateExists("该人物已录入这只手，或档案已不可用。请选择另一只手。")
+            raise TemplateExists("Hand already enrolled or profile unavailable. Select the other hand.")
         return account
 
     def people(self) -> list[dict]:
@@ -184,9 +184,10 @@ class PalmVerifier:
         lengths = [len(v) for v in vectors]
         starts = np.cumsum([0] + lengths[:-1])
         similarities = sample_similarities(query[None, :], np.concatenate(vectors))[0]
+        # Each slice belongs to one hand. Legacy templates have one vector, new ones have three.
         scores = np.maximum.reduceat(similarities, starts)
         if not np.isfinite(scores).all():
-            raise CaptureError("相似度计算异常，请检查掌纹模板。")
+            raise CaptureError("Invalid score. Check the templates.")
         ranked = []
         seen = set()
         for index in np.argsort(scores)[::-1]:

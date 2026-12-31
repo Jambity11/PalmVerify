@@ -33,12 +33,12 @@ def main():
         configured_url = config.get("public_url", "").strip()
         origin = public_origin(configured_url) if configured_url else None
         if not 1 <= port <= 65535:
-            raise ValueError("port 应在 1 到 65535 之间")
+            raise ValueError("port must be between 1 and 65535 inclusive")
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1", port)) == 0:
-            parser.error(f"{port} 端口已被占用。请先在旧后端终端按 Ctrl+C，再运行一键启动。")
+            parser.error(f"{port} is busy. Press Ctrl+C in the old terminal and restart.")
 
     command = [sys.executable, "-s", "-u", "-m", "palmverify.api", "--port", str(port),
                "--database", config.get("database", "artifacts/demo.sqlite3"),
@@ -81,29 +81,29 @@ def main():
             if args.quick:
                 match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
                 if match:
-                    update("starting", "临时入口已生成，正在连接边缘节点。", match[0])
+                    update("starting", "Temporary URL ready. Connecting to the edge.", match[0])
             if "Registered tunnel connection" in line:
                 match = re.search(r"connIndex=(\d+)", line)
                 active_connections.add(match[1] if match else "default")
-                update("connected", "Cloudflare 通道已连接，手机可以扫码。")
+                update("connected", "Cloudflare tunnel online. Scan to pair.")
             elif "ERR" in line and any(word in line for word in ("connection", "handshake", "provisioning")):
                 match = re.search(r"connIndex=(\d+)", line)
                 if match:
                     active_connections.discard(match[1])
                 if active_connections:
-                    update("connected", "通道可用，部分边缘连接正在重试。")
+                    update("connected", "Tunnel online. Retrying some connections.")
                 else:
-                    update("error", "通道连接异常，请查看终端日志，检查网络和代理的 TUN / DNS 设置。")
+                    update("error", "Check the logs, network and proxy TUN / DNS settings.")
         if not stopping.is_set():
-            update("stopped", "通道已停止。可手动启动已有隧道，或在连接面板填写其他 HTTPS 入口。")
+            update("stopped", "Tunnel stopped. Restart it or enter another HTTPS URL.")
 
     try:
-        print("正在加载 PalmVerify 模型…", flush=True)
+        print("Loading PalmVerify model…", flush=True)
         backend = subprocess.Popen(command)
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             if backend.poll() is not None:
-                raise RuntimeError("后端启动失败，请查看上方日志。")
+                raise RuntimeError("Server failed to start. See the log above.")
             try:
                 with opener.open(base + "/api/studio/bootstrap", timeout=2) as response:
                     token = json.load(response)["controller_token"]
@@ -111,33 +111,33 @@ def main():
             except (OSError, URLError):
                 time.sleep(.25)
         if not token:
-            raise RuntimeError("后端加载超过 120 秒，请检查模型文件和运行环境。")
+            raise RuntimeError("Server startup exceeded 120 seconds. Check the models and environment.")
         cloudflared = Path(config.get("cloudflared", "artifacts/tools/cloudflared.exe"))
         if not origin and not args.quick:
-            update("manual", "请在「设备连接」填写 HTTPS 入口，或在 demo.json 中配置域名与隧道名。")
-            print("尚未配置手机入口。请参考 demo.example.json 创建本地 demo.json，或在「设备连接」设置本次入口。", flush=True)
+            update("manual", "Open Devices and enter the HTTPS URL, or use demo.json to configure the domain and tunnel.")
+            print("No mobile URL. Use demo.example.json to create demo.json, or set a URL in Devices.", flush=True)
         elif args.no_tunnel or not cloudflared.is_file():
-            update("manual", "请确认手动通道已运行，并在「设备连接」核对 HTTPS 入口。")
-            print("已保留手动连接入口。", flush=True)
+            update("manual", "Start the tunnel and check the HTTPS URL.")
+            print("Manual URL retained.", flush=True)
         else:
             tunnel_command = [str(cloudflared.resolve()), "tunnel"]
             if args.quick:
                 tunnel_command += ["--url", base]
             else:
                 tunnel_command += ["run", "--url", base, config.get("tunnel_name", "palmverify")]
-            update("starting", "正在启动 Cloudflare 通道…")
+            update("starting", "Starting Cloudflare tunnel…")
             tunnel = subprocess.Popen(tunnel_command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       text=True, encoding="utf-8", errors="replace")
             threading.Thread(target=read_tunnel, args=(tunnel,), daemon=True).start()
-        entry = origin + "/scan" if origin and not args.quick else "请查看「设备连接」"
-        print(f"电脑控制台：{base}\n手机入口：{entry}\n按 Ctrl+C 一起关闭服务和本次启动的通道。", flush=True)
+        entry = origin + "/scan" if origin and not args.quick else "See Devices"
+        print(f"Console: {base}\nMobile: {entry}\nPress Ctrl+C to stop the server and its tunnel.", flush=True)
         if not args.no_browser:
             webbrowser.open(base)
         while backend.poll() is None:
             time.sleep(.5)
         exit_code = backend.returncode or 0
     except KeyboardInterrupt:
-        print("\n正在关闭本次演示…", flush=True)
+        print("\nStopping demo…", flush=True)
     except (OSError, RuntimeError) as exc:
         exit_code = 1
         print(str(exc), file=sys.stderr)

@@ -42,8 +42,8 @@ import java.util.Set;
 
 public final class MainActivity extends ComponentActivity {
     private static final String LAST_ORIGIN = "last_origin";
-    private static final String INVALID_QR = "请扫 PalmVerify 电脑工作台上的配对二维码。";
-    private static final String CAMERA_PERMISSION = "请在安卓设置中允许 PalmVerify 使用相机。";
+    private static final String INVALID_QR = "Scan the pairing code on the PalmVerify console.";
+    private static final String CAMERA_PERMISSION = "Allow PalmVerify camera access in Android settings.";
     private final Set<String> cameraOrigins = new HashSet<>();
     private FrameLayout screen;
     private SharedPreferences preferences;
@@ -135,12 +135,12 @@ public final class MainActivity extends ComponentActivity {
         illustration.setScaleType(ImageView.ScaleType.FIT_CENTER);
         illustration.setBackground(background(R.color.frame, 24, 0));
         add(content, illustration, dp(162), 24);
-        add(content, label("连接电脑", 31, R.color.ink, true), -2, 20);
-        TextView hint = label("在电脑打开 PalmVerify 工作台，扫描右侧的配对二维码。", 15, R.color.muted, false);
+        add(content, label("Connect to desktop", 31, R.color.ink, true), -2, 20);
+        TextView hint = label("Open the PalmVerify console and scan the QR code.", 15, R.color.muted, false);
         hint.setLineSpacing(dp(4), 1);
         add(content, hint, -2, 6);
 
-        Button scan = action("扫描配对二维码", true);
+        Button scan = action("Scan QR code", true);
         scan.setOnClickListener(v -> {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 launchQrScanner();
@@ -153,7 +153,7 @@ public final class MainActivity extends ComponentActivity {
         String previous = preferences.getString(LAST_ORIGIN, null);
         if (previous != null) {
             URI recent = URI.create(previous);
-            Button reconnect = action("连接上次使用的电脑", false);
+            Button reconnect = action("Reconnect", false);
             reconnect.setOnClickListener(v -> openScanner(recent.resolve("/scan")));
             add(content, reconnect, dp(48), 10);
             TextView host = label(recent.getAuthority(), 12, R.color.muted, false);
@@ -172,7 +172,7 @@ public final class MainActivity extends ComponentActivity {
         ScanOptions options = new ScanOptions();
         options.setCaptureActivity(QrCaptureActivity.class);
         options.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
-        options.setPrompt("对准电脑工作台上的二维码");
+        options.setPrompt("Scan the QR code on the console");
         options.setBeepEnabled(false);
         options.setOrientationLocked(false);
         qrScanner.launch(options);
@@ -192,7 +192,7 @@ public final class MainActivity extends ComponentActivity {
         host.setMaxLines(1);
         host.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(host, new LinearLayout.LayoutParams(0, -2, 1));
-        Button back = action("更换电脑", false);
+        Button back = action("Switch computer", false);
         back.setOnClickListener(view -> showHome(null));
         header.addView(back, new LinearLayout.LayoutParams(-2, dp(44)));
         content.addView(header, new LinearLayout.LayoutParams(-1, -2));
@@ -256,7 +256,7 @@ public final class MainActivity extends ComponentActivity {
     private void connectionFailed(WebView view) {
         view.post(() -> {
             if (view == browser) {
-                showHome("电脑暂未响应。保持 PalmVerify 和隧道运行，然后再扫码连接。");
+                showHome("Host unavailable. Keep PalmVerify and the tunnel running, then try again.");
             }
         });
     }
@@ -285,13 +285,13 @@ public final class MainActivity extends ComponentActivity {
         }
         cameraRequest = request;
         cameraConsent = new AlertDialog.Builder(this)
-                .setTitle("允许使用相机？")
-                .setMessage("允许 " + URI.create(origin).getAuthority() + " 使用相机拍摄掌心。")
-                .setPositiveButton("允许", (dialog, which) -> {
+                .setTitle("Allow camera access?")
+                .setMessage("Allow " + URI.create(origin).getAuthority() + " to capture palm images.")
+                .setPositiveButton("Allow", (dialog, which) -> {
                     cameraOrigins.add(requestedOrigin);
                     resolveCamera(request, true);
                 })
-                .setNegativeButton("取消", (dialog, which) -> resolveCamera(request, false))
+                .setNegativeButton("Cancel", (dialog, which) -> resolveCamera(request, false))
                 .setOnCancelListener(dialog -> resolveCamera(request, false))
                 .show();
     }
